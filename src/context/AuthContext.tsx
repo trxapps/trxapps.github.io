@@ -3,7 +3,7 @@ import type { CartItem, Order } from '../types/store';
 
 const AUTH_URL = 'https://axednjikcambzbkxyqpp.supabase.co/functions/v1/trx-custom-auth';
 function normalizePhone(value: string) {
-  const digits = value.replace(/\\D/g, '');
+  const digits = value.replace(/\D/g, '');
   if (value.trim().startsWith('+')) return '+' + digits;
   if (digits.startsWith('60')) return '+' + digits;
   if (digits.startsWith('0')) return '+60' + digits.slice(1);
