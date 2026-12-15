@@ -26,7 +26,6 @@ export function OrderDetailPage() {
     );
   }
 
-  return (
   const whatsappNumber = '15554861783';
   const whatsappMessage = [
     'Payment confirmation request',
@@ -36,6 +35,7 @@ export function OrderDetailPage() {
   ].join('\\n');
   const whatsappUrl = 'https://wa.me/' + whatsappNumber + '?text=' + encodeURIComponent(whatsappMessage);
 
+  return (
     <div className="px-4 pt-3 pb-8 space-y-5">
       {/* Status Banner */}
       <div className="bg-white rounded-[24px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.03)] border border-black/[0.04] space-y-2.5">
