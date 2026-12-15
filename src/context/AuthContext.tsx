@@ -92,7 +92,7 @@ interface AuthContextValue {
   orders: Order[];
   loading: boolean;
   login: (phone: string, password: string) => Promise<void>;
-  register: (name: string, phone: string, password: string, email?: string) => Promise<void>;
+  register: (name: string, phone: string, password: string, email?: string) => Promise<string | null>;
   logout: () => void;
   refreshOrders: () => Promise<Order[]>;
 }
@@ -147,14 +147,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const register = useCallback(async (name: string, phone: string, password: string, email?: string) => {
     setLoading(true);
     try {
-      const response = await fetch(`${AUTH_URL}/register`, {
+      const response = await fetch('https://axednjikcambzbkxyqpp.supabase.co/functions/v1/trx-whatsapp-register-start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, phone: phone.replace(/[\s()-]/g, ''), password, email })
+        body: JSON.stringify({ name, phone: normalizePhone(phone), password, email })
       });
-      await acceptSession(await parseResponse(response));
+      const body = await parseResponse(response);
+      return typeof body.whatsapp_url === 'string' ? body.whatsapp_url : null;
     } finally { setLoading(false); }
-  }, [acceptSession]);
+  }, []);
 
   const logout = useCallback(() => {
     setToken(null);
