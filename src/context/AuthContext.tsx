@@ -105,8 +105,8 @@ async function parseResponse(response: Response) {
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [token, setToken] = useState<string | null>(null);
-  const [customer, setCustomer] = useState<CustomerProfile | null>(null);
+  const [token, setToken] = useState<string | null>(() => sessionStorage.getItem('trx_auth_token'));
+  const [customer, setCustomer] = useState<CustomerProfile | null>(() => { try { const raw = sessionStorage.getItem('trx_auth_customer'); return raw ? JSON.parse(raw) as CustomerProfile : null; } catch { return null; } });
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -158,6 +158,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
+    sessionStorage.removeItem('trx_auth_token');
+    sessionStorage.removeItem('trx_auth_customer');
     setToken(null);
     setCustomer(null);
     setOrders([]);
