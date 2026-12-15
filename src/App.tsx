@@ -20,6 +20,7 @@ import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { AuthProvider } from './context/AuthContext';
 import { ShopPage } from './pages/ShopPage';
+import { WhatsAppAuthCallbackPage } from './pages/WhatsAppAuthCallbackPage';
 
 function StoreShell() {
   const { shellMode, cart } = useStore();
@@ -40,6 +41,7 @@ function StoreShell() {
                 <Route path="/profile" element={<ProfilePage />} />
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/register" element={<RegisterPage />} />
+                <Route path="/auth/whatsapp" element={<WhatsAppAuthCallbackPage />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </main>
