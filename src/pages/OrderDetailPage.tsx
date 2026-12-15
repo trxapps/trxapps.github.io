@@ -1,4 +1,4 @@
-import { Check, Clock, Copy, Truck } from 'lucide-react';
+import { Check, Clock, Copy, MessageCircle, Truck } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { PriceText, ProductImage } from '../components/common/StorePrimitives';
 import { useStore } from '../context/StoreContext';
@@ -27,6 +27,15 @@ export function OrderDetailPage() {
   }
 
   return (
+  const whatsappNumber = '15554861783';
+  const whatsappMessage = [
+    'Payment confirmation request',
+    'Order: ' + selectedOrder.id,
+    'Payment method: ' + selectedOrder.paymentMethod,
+    'Total: RM ' + selectedOrder.total.toFixed(2)
+  ].join('\\n');
+  const whatsappUrl = 'https://wa.me/' + whatsappNumber + '?text=' + encodeURIComponent(whatsappMessage);
+
     <div className="px-4 pt-3 pb-8 space-y-5">
       {/* Status Banner */}
       <div className="bg-white rounded-[24px] p-4 shadow-[0_2px_10px_rgba(0,0,0,0.03)] border border-black/[0.04] space-y-2.5">
@@ -62,6 +71,20 @@ export function OrderDetailPage() {
           <Truck className="w-4 h-4 text-[#007AFF] shrink-0" />
           <span className="truncate">{selectedOrder.shippingAddress}</span>
         </div>
+      </div>
+
+      {/* Manual Payment Confirmation */}
+      <div className="rounded-[22px] p-4 bg-[#E8F7EE] border border-[#34C759]/20 space-y-3">
+        <div className="flex items-start gap-3">
+          <MessageCircle className="w-5 h-5 text-[#248A3D] shrink-0 mt-0.5" />
+          <div>
+            <h3 className="text-[14px] font-bold text-[#1C1C1E]">Payment confirmation pending</h3>
+            <p className="text-[13px] text-[#3A3A3C] mt-1">Send your order details to the admin on WhatsApp. Payment will be confirmed manually.</p>
+          </div>
+        </div>
+        <a href={whatsappUrl} target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2 w-full rounded-full bg-[#25D366] text-white py-3 text-[14px] font-bold">
+          <MessageCircle className="w-4 h-4" /> Contact admin on WhatsApp
+        </a>
       </div>
 
       {/* Timeline */}
