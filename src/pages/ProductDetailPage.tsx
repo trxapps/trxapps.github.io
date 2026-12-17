@@ -200,32 +200,6 @@ export function ProductDetailPage() {
             </>
           )}
         </div>
-
-        {/* Clickable Gallery Thumbnails */}
-        {galleryImages.length > 1 && (
-          <div className="px-4 pt-3 flex gap-2 overflow-x-auto ios-scroll-area">
-            {galleryImages.map((imgUrl, idx) => (
-              <button
-                key={`${imgUrl}-${idx}`}
-                type="button"
-                onClick={() => setSelectedImageIdx(idx)}
-                className={`p-0.5 rounded-xl border-2 shrink-0 cursor-pointer transition-all ${
-                  selectedImageIdx === idx
-                    ? 'border-[#007AFF]'
-                    : 'border-transparent opacity-70'
-                }`}
-              >
-                <div className="imgSquare w-14 rounded-[10px] bg-white">
-                  <ProductImage
-                    src={imgUrl}
-                    alt={`${info.title} view ${idx + 1}`}
-                    className="w-full h-full object-cover object-center"
-                  />
-                </div>
-              </button>
-            ))}
-          </div>
-        )}
       </div>
 
       {/* Title, Brand & Price */}
