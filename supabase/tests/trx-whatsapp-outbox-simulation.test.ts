@@ -175,6 +175,24 @@ Deno.test("unknown provider outcome is quarantined and clears secret ciphertext"
   assertEquals(queue.items.get("wa:unknown:login")?.ciphertext, null);
 });
 
+Deno.test("outbound history is metadata-only and cannot persist decrypted login URL", async () => {
+  const worker = await read("../functions/trx-whatsapp-outbox-worker/index.ts");
+  assertStringIncludes(worker, "payload: { outbox_id: row.id, event_type: row.event_type }");
+  assertStringIncludes(worker, "message_type: row.event_type");
+  assertEquals(worker.includes("payload: { ...payload"), false);
+  assertEquals(worker.includes("recordHistory(db, row, result.messageId, payload)"), false);
+});
+
+Deno.test("inbound duplicate processing is retried, stale claims are fenced, completed duplicates are ignored", async () => {
+  const webhook = await read("../functions/trx-whatsapp-webhook/index.ts");
+  assertStringIncludes(webhook, "INBOUND_DUPLICATE_STILL_PROCESSING");
+  assertStringIncludes(webhook, "INBOUND_STALE_RECLAIM_RACE");
+  assertStringIncludes(webhook, "INBOUND_DUPLICATE_NOT_TERMINAL");
+  assertStringIncludes(webhook, '.lt("updated_at", staleBefore)');
+  assertStringIncludes(webhook, '.eq("processing_token", claimToken)');
+  assertStringIncludes(webhook, '["processed", "sent", "delivered", "read"].includes(prior.data.status)');
+});
+
 Deno.test("inbound webhook finalization is fenced by processing token", async () => {
   const webhook = await read("../functions/trx-whatsapp-webhook/index.ts");
   assertStringIncludes(webhook, "const claimToken = crypto.randomUUID()");
