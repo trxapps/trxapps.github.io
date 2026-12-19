@@ -25,7 +25,6 @@ export function CheckoutPage() {
     cartSubtotal,
     appliedVoucherCode,
     paymentMethod,
-    paymentChannel,
     setActiveBottomSheet,
     orderNote,
     setOrderNote,
@@ -255,7 +254,7 @@ export function CheckoutPage() {
                 {activeMethod.title}
               </p>
               <p className="text-[12px] text-[#8E8E93] truncate">
-                {paymentChannel || activeMethod.subtitle}
+                {activeMethod.subtitle}
               </p>
             </div>
           </div>
