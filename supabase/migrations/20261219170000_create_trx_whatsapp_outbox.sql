@@ -187,7 +187,11 @@ begin
 
   if v_session.status <> 'pending'
      or v_session.expires_at <= now()
-     or v_session.phone <> p_to_phone then
+     or v_session.phone <> p_to_phone
+     or not exists (
+       select 1 from public.trx_customers c
+       where c.id = p_customer_id and c.phone = p_to_phone
+     ) then
     return jsonb_build_object('status', 'invalid');
   end if;
 
