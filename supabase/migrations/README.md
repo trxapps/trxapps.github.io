@@ -107,3 +107,13 @@ These migration files were added to `audit/phase-2-backend-auth` after the read-
 - `20261219170000_create_trx_whatsapp_outbox.sql`
 
 Do not replay historical migrations to reconstruct the production schema. The Phase 2 and outbox migrations require separate review and isolated validation before any production approval.
+
+## Source-only worker addition
+
+Added after the outbox migration source:
+
+- `supabase/functions/trx-whatsapp-outbox-worker/index.ts`
+- Refactored `supabase/functions/trx-whatsapp-webhook/index.ts` to enqueue outbound messages.
+- Added worker function configuration to `supabase/config.toml`.
+
+The worker and webhook source require the outbox migration and runtime secrets. They have not been deployed or executed. No production database or project settings were changed.
