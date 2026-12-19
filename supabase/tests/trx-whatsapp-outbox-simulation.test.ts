@@ -1,7 +1,7 @@
 // No-cost contract/simulation tests. These tests never contact Supabase or Meta.
 import { assert, assertEquals, assertRejects, assertStringIncludes } from "jsr:@std/assert@1";
 
-type Status = "pending" | "processing" | "sent" | "dead";
+type Status = "pending" | "processing" | "sent" | "dead" | "uncertain";
 type Item = {
   id: string; key: string; event: string; to: string; payload: Record<string, unknown>;
   status: Status; attempts: number; max: number; worker: string | null;
@@ -27,7 +27,8 @@ class FakeOutbox {
   claim(worker: string, now: number, limit = 5, leaseMs = 180_000) {
     for (const item of this.items.values()) {
       if (item.status === "processing" && (item.leaseUntil ?? 0) <= now) {
-        item.status = item.attempts >= item.max ? "dead" : "pending";
+        item.status = "uncertain";
+        item.ciphertext = null;
         item.worker = null; item.leaseUntil = null;
       }
     }
@@ -44,10 +45,11 @@ class FakeOutbox {
     item.status = "sent"; item.providerId = providerId; item.ciphertext = null;
     item.worker = null; item.leaseUntil = null; return true;
   }
-  fail(id: string, worker: string, retryable: boolean, now: number) {
+  fail(id: string, worker: string, retryable: boolean, now: number, outcomeUnknown = false) {
     const item = [...this.items.values()].find(x => x.id === id);
     if (!item || item.status !== "processing" || item.worker !== worker) return false;
-    item.status = retryable && item.attempts < item.max ? "pending" : "dead";
+    item.status = outcomeUnknown ? "uncertain" : retryable && item.attempts < item.max ? "pending" : "dead";
+    if (item.status === "dead" || item.status === "uncertain") item.ciphertext = null;
     item.nextAt = now + 60_000; item.worker = null; item.leaseUntil = null; return true;
   }
 }
@@ -67,6 +69,11 @@ Deno.test("webhook and worker use the same outbox RPC contract", async () => {
     "trx_whatsapp_outbox_complete", "trx_whatsapp_outbox_fail"]) assertStringIncludes(migration, name);
   assertStringIncludes(migration, "for update skip locked");
   assertStringIncludes(migration, "on conflict (idempotency_key) do nothing");
+  assertStringIncludes(migration, "trx_whatsapp_outbox_reconcile");
+  assertStringIncludes(migration, "status = 'uncertain'");
+  assertStringIncludes(migration, "secret_payload_ciphertext = null");
+  assertStringIncludes(webhook, "processing_token");
+  assertStringIncludes(webhook, "trx_whatsapp_outbox_reconcile");
 });
 
 Deno.test("webhook enqueues outbound messages; worker owns Graph API delivery", async () => {
@@ -117,15 +124,15 @@ Deno.test("retryable failure returns item to pending; permanent failure dead-let
   assertEquals(queue.items.get("wa:permanent:reply")?.status, "dead");
 });
 
-Deno.test("expired lease can be reclaimed and stale worker cannot complete", () => {
+Deno.test("expired lease is quarantined instead of automatically resent", () => {
   const queue = new FakeOutbox();
   const id = queue.enqueue({ key: "wa:lease:reply", event: "auth.challenge_prompt",
     to: "+60123456789", payload: {}, max: 3, ciphertext: null });
   queue.claim("worker-A", 1_000, 1, 100);
-  const reclaimed = queue.claim("worker-B", 1_101, 1, 100);
-  assertEquals(reclaimed.length, 1);
+  const secondClaim = queue.claim("worker-B", 1_101, 1, 100);
+  assertEquals(secondClaim.length, 0);
+  assertEquals(queue.items.get("wa:lease:reply")?.status, "uncertain");
   assertEquals(queue.complete(id, "worker-A", "wamid.stale"), false);
-  assertEquals(queue.complete(id, "worker-B", "wamid.current"), true);
 });
 
 Deno.test("successful completion clears encrypted secret payload", () => {
@@ -135,6 +142,23 @@ Deno.test("successful completion clears encrypted secret payload", () => {
   queue.claim("worker-A", 1_000);
   assertEquals(queue.complete(id, "worker-A", "wamid.login"), true);
   assertEquals(queue.items.get("wa:secret:login")?.ciphertext, null);
+});
+
+
+Deno.test("unknown provider outcome is quarantined and clears secret ciphertext", () => {
+  const queue = new FakeOutbox();
+  const id = queue.enqueue({ key: "wa:unknown:login", event: "auth.login_link",
+    to: "+60123456789", payload: {}, max: 3, ciphertext: "sensitive-ciphertext" });
+  queue.claim("worker-A", 1_000);
+  assertEquals(queue.fail(id, "worker-A", false, 2_000, true), true);
+  assertEquals(queue.items.get("wa:unknown:login")?.status, "uncertain");
+  assertEquals(queue.items.get("wa:unknown:login")?.ciphertext, null);
+});
+
+Deno.test("inbound webhook finalization is fenced by processing token", async () => {
+  const webhook = await read("../functions/trx-whatsapp-webhook/index.ts");
+  assertStringIncludes(webhook, "const claimToken = crypto.randomUUID()");
+  assertStringIncludes(webhook, '.eq("processing_token", claimToken)');
 });
 
 Deno.test("AES-GCM payload encryption round-trips without external services", async () => {
