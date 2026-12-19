@@ -30,3 +30,6 @@ verify_jwt = false
 
 [functions.trx-whatsapp-register-start]
 verify_jwt = false
+
+[functions.trx-whatsapp-outbox-worker]
+verify_jwt = false
