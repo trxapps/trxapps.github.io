@@ -151,7 +151,7 @@ export function HomePage() {
                 </span>
               </div>
             </div>
-            <div className="imgSquare w-24 rounded-2xl bg-white/10 backdrop-blur-md p-2 shrink-0 border border-white/15">
+            <div className="square-image w-24 rounded-2xl bg-white/10 backdrop-blur-md shrink-0 border border-white/15">
               <ProductImage
                 src={heroProduct.Variants[0]?.image_link}
                 alt={heroProduct.Product_Information.title}
@@ -286,7 +286,7 @@ export function HomePage() {
                   }
                   className="min-w-[220px] flex items-center gap-3 active:scale-[0.98] transition-transform cursor-pointer"
                 >
-                  <div className="imgSquare w-16 rounded-2xl bg-[#E5E5EA]/70 border border-black/[0.04] shrink-0">
+                  <div className="square-image w-16 rounded-2xl bg-[#E5E5EA]/70 border border-black/[0.04] shrink-0">
                     <ProductImage
                       src={v.image_link}
                       alt={prod.Product_Information.title}
@@ -343,7 +343,7 @@ export function HomePage() {
                   }
                   className="w-[116px] shrink-0 active:scale-[0.98] transition-transform cursor-pointer"
                 >
-                  <div className="imgSquare w-full rounded-[16px] bg-[#E5E5EA]/70 border border-black/[0.04] mb-1.5">
+                  <div className="square-image w-full rounded-[16px] bg-[#E5E5EA]/70 border border-black/[0.04] mb-1.5">
                     <ProductImage
                       src={v?.image_link}
                       alt={prod.Product_Information.title}
