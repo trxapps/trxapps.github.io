@@ -22,7 +22,7 @@ async function handleMessage(db:any,m:any):Promise<boolean>{
   else if(inserted.error.code==="23505"){
    const prior=await db.from("trx_whatsapp_messages").select("id,status,updated_at").eq("wamid",m.id).maybeSingle();
    if(prior.error||!prior.data)return false;
-   if(prior.data.status==="failed"){inboxId=prior.data.id;}
+   if(prior.data.status==="failed"||prior.data.status==="queued"){inboxId=prior.data.id;}
    else if(prior.data.status==="processing"&&Date.parse(prior.data.updated_at)<Date.now()-5*60*1000){
     const staleBefore=new Date(Date.now()-5*60*1000).toISOString();
     const reclaimed=await db.from("trx_whatsapp_messages").update({status:"processing",error_details:null,updated_at:now}).eq("id",prior.data.id).eq("status","processing").lt("updated_at",staleBefore).select("id").maybeSingle();
