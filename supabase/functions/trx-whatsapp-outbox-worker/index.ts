@@ -1,0 +1,238 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "npm:@supabase/supabase-js@2.57.4";
+
+type OutboxRow = {
+  id: string;
+  event_type: string;
+  to_phone: string;
+  payload: Record<string, unknown>;
+  secret_payload_ciphertext: string | null;
+  attempt_count: number;
+  max_attempts: number;
+  locked_by: string;
+};
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+
+function decodeBase64Url(value: string): Uint8Array {
+  const normalized = value.replaceAll("-", "+").replaceAll("_", "/");
+  const binary = atob(normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "="));
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+}
+
+async function decryptPayload(ciphertext: string): Promise<Record<string, unknown>> {
+  const encodedKey = Deno.env.get("WHATSAPP_OUTBOX_ENCRYPTION_KEY") ?? "";
+  if (!encodedKey) throw new Error("OUTBOX_ENCRYPTION_KEY_NOT_CONFIGURED");
+  const keyBytes = decodeBase64Url(encodedKey);
+  if (keyBytes.length !== 32) throw new Error("OUTBOX_ENCRYPTION_KEY_INVALID");
+  const packed = decodeBase64Url(ciphertext);
+  if (packed.length < 29) throw new Error("OUTBOX_CIPHERTEXT_INVALID");
+  const iv = packed.slice(0, 12);
+  const encrypted = packed.slice(12);
+  const key = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["decrypt"]);
+  const clear = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, encrypted);
+  const parsed: unknown = JSON.parse(new TextDecoder().decode(clear));
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("OUTBOX_SECRET_PAYLOAD_INVALID");
+  }
+  return parsed as Record<string, unknown>;
+}
+
+function graphConfig() {
+  const token = Deno.env.get("WHATSAPP_ACCESS_TOKEN") ??
+    Deno.env.get("META_WHATSAPP_ACCESS_TOKEN") ?? "";
+  const phoneId = Deno.env.get("WHATSAPP_PHONE_NUMBER_ID") ??
+    Deno.env.get("META_WHATSAPP_PHONE_NUMBER_ID") ?? "";
+  const version = Deno.env.get("WHATSAPP_API_VERSION") ??
+    Deno.env.get("META_GRAPH_API_VERSION") ?? "v23.0";
+  if (!token || !phoneId) throw new Error("WHATSAPP_NOT_CONFIGURED");
+  return { token, phoneId, version };
+}
+
+function retryDelay(attempt: number): number {
+  const base = Math.min(6 * 60 * 60 * 1000, 30_000 * 2 ** Math.max(0, attempt - 1));
+  const jitter = crypto.getRandomValues(new Uint32Array(1))[0] / 0xffffffff;
+  return Math.floor(base * (1 + jitter * 0.2));
+}
+
+function retryAfter(response: Response): number | null {
+  const raw = response.headers.get("retry-after");
+  if (!raw) return null;
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, 24 * 60 * 60 * 1000);
+  const date = Date.parse(raw);
+  return Number.isFinite(date) ? Math.max(0, Math.min(date - Date.now(), 24 * 60 * 60 * 1000)) : null;
+}
+
+async function send(row: OutboxRow, payload: Record<string, unknown>) {
+  const { token, phoneId, version } = graphConfig();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20_000);
+  try {
+    const response = await fetch(
+      "https://graph.facebook.com/" + version + "/" + phoneId + "/messages",
+      {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer " + token,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          messaging_product: "whatsapp",
+          to: row.to_phone.replace(/^\+/, ""),
+          biz_opaque_callback_data: row.id,
+          ...payload,
+        }),
+        signal: controller.signal,
+      },
+    );
+    const result = await response.json().catch(() => ({}));
+    const messageId = result?.messages?.[0]?.id;
+    if (!response.ok || typeof messageId !== "string" || !messageId) {
+      const error = new Error("WHATSAPP_GRAPH_SEND_FAILED");
+      Object.assign(error, {
+        status: response.status,
+        retryAfterMs: retryAfter(response),
+        providerCode: result?.error?.code ?? null,
+      });
+      throw error;
+    }
+    return { messageId, result };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function isRetryable(error: unknown): boolean {
+  const status = Number((error as { status?: number })?.status ?? 0);
+  return status === 0 || status === 408 || status === 409 || status === 425 ||
+    status === 429 || status >= 500;
+}
+
+async function failItem(db: ReturnType<typeof createClient>, row: OutboxRow, workerId: string, error: unknown) {
+  const retryable = isRetryable(error);
+  const attempt = row.attempt_count;
+  const retryMs = Number((error as { retryAfterMs?: number })?.retryAfterMs);
+  const delay = Number.isFinite(retryMs) && retryMs >= 0
+    ? retryMs
+    : retryDelay(attempt);
+  const nextAttempt = retryable
+    ? new Date(Date.now() + Math.min(delay, 24 * 60 * 60 * 1000)).toISOString()
+    : null;
+  const safeError = {
+    code: (error as { providerCode?: number })?.providerCode ?? "OUTBOX_SEND_FAILED",
+    status: Number((error as { status?: number })?.status ?? 0) || null,
+    retryable,
+  };
+  const { data, error: rpcError } = await db.rpc("trx_whatsapp_outbox_fail", {
+    p_outbox_id: row.id,
+    p_worker_id: workerId,
+    p_retryable: retryable,
+    p_next_attempt_at: nextAttempt,
+    p_error: safeError,
+  });
+  if (rpcError || data !== true) {
+    console.error("outbox failure transition failed", row.id, rpcError?.code ?? "LEASE_LOST");
+  }
+}
+
+async function recordHistory(
+  db: ReturnType<typeof createClient>,
+  row: OutboxRow,
+  messageId: string,
+  payload: Record<string, unknown>,
+) {
+  const messageType = typeof payload.type === "string" ? payload.type : "unknown";
+  const { error } = await db.from("trx_whatsapp_messages").insert({
+    wamid: messageId,
+    direction: "outbound",
+    message_type: messageType,
+    to_phone: row.to_phone,
+    status: "sent",
+    payload: { ...payload, outbox_id: row.id },
+  });
+  if (error && error.code !== "23505") {
+    // Meta has accepted the send. Never retry the send merely because history logging failed.
+    console.error("outbound message history insert failed", row.id, error.code);
+  }
+}
+
+Deno.serve(async (req) => {
+  if (req.method !== "POST") return json({ error: "METHOD_NOT_ALLOWED" }, 405);
+  const expected = Deno.env.get("TRX_WHATSAPP_OUTBOX_WORKER_SECRET") ?? "";
+  const supplied = req.headers.get("x-trx-worker-secret") ?? "";
+  if (!expected || supplied.length !== expected.length) {
+    return json({ error: "UNAUTHORIZED" }, 401);
+  }
+  const suppliedBytes = new TextEncoder().encode(supplied);
+  const expectedBytes = new TextEncoder().encode(expected);
+  const key = await crypto.subtle.importKey(
+    "raw",
+    expectedBytes,
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const a = new Uint8Array(await crypto.subtle.sign("HMAC", key, suppliedBytes));
+  const b = new Uint8Array(await crypto.subtle.sign("HMAC", key, expectedBytes));
+  let mismatch = 0;
+  for (let i = 0; i < a.length; i++) mismatch |= a[i] ^ b[i];
+  if (mismatch !== 0) return json({ error: "UNAUTHORIZED" }, 401);
+
+  const url = Deno.env.get("SUPABASE_URL") ?? "";
+  const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ??
+    Deno.env.get("SUPABASE_SECRET_KEY") ?? "";
+  if (!url || !service) return json({ error: "SERVER_CONFIGURATION_ERROR" }, 500);
+
+  const db = createClient(url, service, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const workerId = crypto.randomUUID();
+  const { data: rows, error: claimError } = await db.rpc("trx_whatsapp_outbox_claim", {
+    p_worker_id: workerId,
+    p_limit: 10,
+    p_lease_seconds: 120,
+  });
+  if (claimError) {
+    console.error("outbox claim failed", claimError.code);
+    return json({ error: "OUTBOX_CLAIM_FAILED" }, 500);
+  }
+
+  let sent = 0;
+  let failed = 0;
+  for (const row of (rows ?? []) as OutboxRow[]) {
+    try {
+      const payload = row.secret_payload_ciphertext
+        ? await decryptPayload(row.secret_payload_ciphertext)
+        : row.payload;
+      const result = await send(row, payload);
+      const { data: completed, error: completeError } = await db.rpc(
+        "trx_whatsapp_outbox_complete",
+        {
+          p_outbox_id: row.id,
+          p_worker_id: workerId,
+          p_provider_message_id: result.messageId,
+        },
+      );
+      if (completeError || completed !== true) {
+        // Provider accepted the send but ownership/finalization was lost: do not
+        // attempt an unsafe second completion or conceal the possible duplicate.
+        console.error("outbox completion uncertain after provider acceptance", row.id);
+        failed++;
+        continue;
+      }
+      sent++;
+      await recordHistory(db, row, result.messageId, payload);
+    } catch (error) {
+      failed++;
+      console.error("outbox item failed", row.id, (error as Error)?.name ?? "Error");
+      await failItem(db, row, workerId, error);
+    }
+  }
+
+  return json({ claimed: (rows ?? []).length, sent, failed });
+});
