@@ -50,6 +50,7 @@ begin
   if (select status from public.trx_whatsapp_outbox where id = v_id) <> 'pending' then
     raise exception 'retryable failure did not return to pending';
   end if;
+  perform pg_sleep(1.1);
 
   -- Claim again and complete successfully.
   select * into v_claim
