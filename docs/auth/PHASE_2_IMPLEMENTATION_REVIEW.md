@@ -121,3 +121,22 @@ The following scenarios are specified but **not executed**:
 - WhatsApp order Flow: valid UUID and matching phone, wrong phone, unknown order, missing Flow configuration, Graph API success/failure, and Meta retry behavior.
 
 These tests require an isolated staging/test Supabase project and WhatsApp test number (or a fully mocked integration harness). Production currently has pending sessions, and this review did not mutate production data or send WhatsApp messages. No migration or Edge Function deployment was performed.
+
+
+## Source remediation follow-up — 2026-12-19
+
+### Changes made on `audit/phase-2-backend-auth`
+
+- Inbound webhook duplicate deliveries now return without touching a message currently owned by another invocation. Previously, a duplicate delivery could observe a row in `processing` and the outer handler could incorrectly mark that other invocation's work as `processed`.
+- A message left in `processing` for more than five minutes can now be reclaimed using a conditional update that checks both status and stale `updated_at`. This is a recovery mechanism, not a guarantee of exactly-once side effects.
+- Webhook finalization now checks database errors rather than silently reporting success when the status update fails.
+- Login confirmation now checks that the conditional `pending` → `confirmed` update actually changed a row before sending a token link.
+- Supabase JS imports in the five authentication Edge Functions are pinned to `2.57.4` for consistent dependency resolution.
+
+### Explicitly unresolved risks
+
+- A crash after an external WhatsApp send succeeds but before the inbox row is finalized can cause a retry to send the same notification again. WhatsApp Graph API send is not transactionally coupled to Postgres; exactly-once delivery is not claimed.
+- Login token delivery can still fail after the login session is confirmed. A durable outbound outbox with carefully scoped token handling is required to guarantee recovery of that notification.
+- Registration confirmation can commit before its success notification is delivered. A durable outbound outbox is required to retry that notification independently of the inbound Meta webhook.
+- Stale-message reclaim after five minutes may repeat side effects from an invocation that was merely slow rather than dead. This is an at-least-once recovery tradeoff; the current schema does not provide a lease owner/fencing token or durable per-action idempotency keys.
+- No tests, Deno checks, migrations, deployments, WhatsApp sends, or production database writes were performed as part of this source remediation.
