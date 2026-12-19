@@ -1,0 +1,148 @@
+// No-cost contract/simulation tests. These tests never contact Supabase or Meta.
+import { assert, assertEquals, assertRejects, assertStringIncludes } from "jsr:@std/assert@1";
+
+type Status = "pending" | "processing" | "sent" | "dead";
+type Item = {
+  id: string; key: string; event: string; to: string; payload: Record<string, unknown>;
+  status: Status; attempts: number; max: number; worker: string | null;
+  leaseUntil: number | null; ciphertext: string | null; providerId: string | null;
+  nextAt: number;
+};
+class FakeOutbox {
+  items = new Map<string, Item>();
+  sequence = 0;
+  enqueue(input: Omit<Item, "id" | "status" | "attempts" | "worker" | "leaseUntil" | "providerId" | "nextAt">) {
+    const existing = this.items.get(input.key);
+    if (existing) {
+      if (existing.event !== input.event || existing.to !== input.to ||
+          JSON.stringify(existing.payload) !== JSON.stringify(input.payload) ||
+          existing.ciphertext !== input.ciphertext) throw new Error("OUTBOX_IDEMPOTENCY_CONFLICT");
+      return existing.id;
+    }
+    const id = String(++this.sequence);
+    this.items.set(input.key, { ...input, id, status: "pending", attempts: 0,
+      worker: null, leaseUntil: null, providerId: null, nextAt: 0 });
+    return id;
+  }
+  claim(worker: string, now: number, limit = 5, leaseMs = 180_000) {
+    for (const item of this.items.values()) {
+      if (item.status === "processing" && (item.leaseUntil ?? 0) <= now) {
+        item.status = item.attempts >= item.max ? "dead" : "pending";
+        item.worker = null; item.leaseUntil = null;
+      }
+    }
+    return [...this.items.values()].filter(x => x.status === "pending" &&
+      x.nextAt <= now && x.attempts < x.max).slice(0, limit).map(item => {
+        item.status = "processing"; item.worker = worker;
+        item.leaseUntil = now + leaseMs; item.attempts++;
+        return item;
+      });
+  }
+  complete(id: string, worker: string, providerId: string) {
+    const item = [...this.items.values()].find(x => x.id === id);
+    if (!item || item.status !== "processing" || item.worker !== worker) return false;
+    item.status = "sent"; item.providerId = providerId; item.ciphertext = null;
+    item.worker = null; item.leaseUntil = null; return true;
+  }
+  fail(id: string, worker: string, retryable: boolean, now: number) {
+    const item = [...this.items.values()].find(x => x.id === id);
+    if (!item || item.status !== "processing" || item.worker !== worker) return false;
+    item.status = retryable && item.attempts < item.max ? "pending" : "dead";
+    item.nextAt = now + 60_000; item.worker = null; item.leaseUntil = null; return true;
+  }
+}
+const read = (path: string) => Deno.readTextFile(new URL(path, import.meta.url));
+
+Deno.test("webhook and worker use the same outbox RPC contract", async () => {
+  const [webhook, worker, migration] = await Promise.all([
+    read("../functions/trx-whatsapp-webhook/index.ts"),
+    read("../functions/trx-whatsapp-outbox-worker/index.ts"),
+    read("../migrations/20261219170000_create_trx_whatsapp_outbox.sql"),
+  ]);
+  for (const name of ["trx_whatsapp_outbox_enqueue", "trx_confirm_whatsapp_login",
+    "trx_confirm_whatsapp_registration"]) assertStringIncludes(webhook, name);
+  for (const name of ["trx_whatsapp_outbox_claim", "trx_whatsapp_outbox_complete",
+    "trx_whatsapp_outbox_fail"]) assertStringIncludes(worker, name);
+  for (const name of ["trx_whatsapp_outbox_enqueue", "trx_whatsapp_outbox_claim",
+    "trx_whatsapp_outbox_complete", "trx_whatsapp_outbox_fail"]) assertStringIncludes(migration, name);
+  assertStringIncludes(migration, "for update skip locked");
+  assertStringIncludes(migration, "on conflict (idempotency_key) do nothing");
+});
+
+Deno.test("webhook enqueues outbound messages; worker owns Graph API delivery", async () => {
+  const webhook = await read("../functions/trx-whatsapp-webhook/index.ts");
+  const worker = await read("../functions/trx-whatsapp-outbox-worker/index.ts");
+  assertStringIncludes(webhook, 'db.rpc("trx_whatsapp_outbox_enqueue"');
+  assertEquals(webhook.includes("graph.facebook.com"), false);
+  assertStringIncludes(worker, "https://graph.facebook.com/");
+});
+
+Deno.test("idempotent webhook replay does not create a second logical outbox item", () => {
+  const queue = new FakeOutbox();
+  const input = { key: "wa:wamid.123:login-prompt", event: "auth.challenge_prompt",
+    to: "+60123456789", payload: { type: "text", text: { body: "Confirm" } },
+    max: 12, ciphertext: null };
+  const first = queue.enqueue(input);
+  const replay = queue.enqueue(input);
+  assertEquals(first, replay);
+  assertEquals(queue.items.size, 1);
+  assertRejects(() => Promise.resolve().then(() => queue.enqueue({
+    ...input, payload: { type: "text", text: { body: "Different" } },
+  })), Error, "OUTBOX_IDEMPOTENCY_CONFLICT");
+});
+
+Deno.test("worker claims bounded batch and fences completion to lease owner", () => {
+  const queue = new FakeOutbox();
+  for (let i = 0; i < 7; i++) queue.enqueue({
+    key: `wa:msg-${i}:reply`, event: "auth.challenge_prompt", to: "+60123456789",
+    payload: { type: "text" }, max: 12, ciphertext: null,
+  });
+  const claimed = queue.claim("worker-A", 1_000, 5);
+  assertEquals(claimed.length, 5);
+  assertEquals(queue.complete(claimed[0].id, "worker-B", "wamid.fake"), false);
+  assertEquals(queue.complete(claimed[0].id, "worker-A", "wamid.fake"), true);
+  assertEquals(claimed[0].status, "sent");
+});
+
+Deno.test("retryable failure returns item to pending; permanent failure dead-letters", () => {
+  const queue = new FakeOutbox();
+  const retryId = queue.enqueue({ key: "wa:retry:reply", event: "auth.challenge_prompt",
+    to: "+60123456789", payload: {}, max: 3, ciphertext: null });
+  const deadId = queue.enqueue({ key: "wa:permanent:reply", event: "auth.challenge_prompt",
+    to: "+60123456789", payload: {}, max: 3, ciphertext: null });
+  queue.claim("worker-A", 1_000);
+  assertEquals(queue.fail(retryId, "worker-A", true, 1_000), true);
+  assertEquals(queue.fail(deadId, "worker-A", false, 1_000), true);
+  assertEquals(queue.items.get("wa:retry:reply")?.status, "pending");
+  assertEquals(queue.items.get("wa:permanent:reply")?.status, "dead");
+});
+
+Deno.test("expired lease can be reclaimed and stale worker cannot complete", () => {
+  const queue = new FakeOutbox();
+  const id = queue.enqueue({ key: "wa:lease:reply", event: "auth.challenge_prompt",
+    to: "+60123456789", payload: {}, max: 3, ciphertext: null });
+  queue.claim("worker-A", 1_000, 1, 100);
+  const reclaimed = queue.claim("worker-B", 1_101, 1, 100);
+  assertEquals(reclaimed.length, 1);
+  assertEquals(queue.complete(id, "worker-A", "wamid.stale"), false);
+  assertEquals(queue.complete(id, "worker-B", "wamid.current"), true);
+});
+
+Deno.test("successful completion clears encrypted secret payload", () => {
+  const queue = new FakeOutbox();
+  const id = queue.enqueue({ key: "wa:secret:login", event: "auth.login_link",
+    to: "+60123456789", payload: {}, max: 3, ciphertext: "ciphertext-only" });
+  queue.claim("worker-A", 1_000);
+  assertEquals(queue.complete(id, "worker-A", "wamid.login"), true);
+  assertEquals(queue.items.get("wa:secret:login")?.ciphertext, null);
+});
+
+Deno.test("AES-GCM payload encryption round-trips without external services", async () => {
+  const rawKey = crypto.getRandomValues(new Uint8Array(32));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const original = new TextEncoder().encode(JSON.stringify({ type: "interactive", url: "https://example.invalid/#token=fake" }));
+  const key = await crypto.subtle.importKey("raw", rawKey, "AES-GCM", false, ["encrypt", "decrypt"]);
+  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, original);
+  const clear = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, encrypted);
+  assertEquals(new TextDecoder().decode(clear), new TextDecoder().decode(original));
+});
