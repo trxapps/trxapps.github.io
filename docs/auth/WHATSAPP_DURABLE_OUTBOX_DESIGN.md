@@ -166,3 +166,13 @@ Backend remains **not validated and not production-ready**. No production databa
 - Supabase Queues: https://supabase.com/docs/guides/queues
 - Supabase Edge Function background tasks: https://supabase.com/docs/guides/functions/background-tasks
 - Supabase changelog (breaking changes): https://supabase.com/changelog?types=breaking-change
+
+## Implementation update — worker and webhook source added
+
+The source now includes `trx-whatsapp-outbox-worker` and a webhook refactor that routes all outbound WhatsApp messages through `trx_whatsapp_outbox`. Login-link payloads are AES-256-GCM encrypted before enqueue; registration confirmation and its success notification share the registration RPC transaction. The worker uses a bounded claim batch, a 120-second lease, a request timeout, retry classification, and dead-letter handling.
+
+Required runtime secrets (not created or stored in Git): `WHATSAPP_OUTBOX_ENCRYPTION_KEY` (32-byte base64/base64url key) and `TRX_WHATSAPP_OUTBOX_WORKER_SECRET` (high-entropy shared secret), in addition to the existing Meta and Supabase credentials.
+
+The worker endpoint is configured with `verify_jwt = false` and performs its own shared-secret authentication. Do not deploy it or expose it before provisioning that secret and validating the endpoint. The webhook now depends on the outbox migration and encryption key; deploying it before applying the migration would cause inbound processing failures.
+
+No tests, Deno checks, database execution, secret changes, Cron scheduling, or deployments were performed. Backend remains **not validated and not production-ready**.
