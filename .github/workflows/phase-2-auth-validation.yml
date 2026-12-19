@@ -10,6 +10,8 @@ on:
       - "supabase/functions/trx-whatsapp-register-start/**"
       - "supabase/functions/trx-whatsapp-webhook/**"
       - "supabase/functions/trx-whatsapp-login-exchange/**"
+      - "supabase/functions/trx-whatsapp-outbox-worker/**"
+      - "supabase/migrations/**"
       - ".github/workflows/phase-2-auth-validation.yml"
       - "deno.json"
   workflow_dispatch:
@@ -32,3 +34,4 @@ jobs:
           deno check --no-lock supabase/functions/trx-whatsapp-register-start/index.ts
           deno check --no-lock supabase/functions/trx-whatsapp-webhook/index.ts
           deno check --no-lock supabase/functions/trx-whatsapp-login-exchange/index.ts
+          deno check --no-lock supabase/functions/trx-whatsapp-outbox-worker/index.ts
