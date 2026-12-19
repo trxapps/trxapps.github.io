@@ -8,6 +8,7 @@ begin
   if not exists (select 1 from pg_roles where rolname = 'service_role') then create role service_role nologin; end if;
 end
 $roles$;
+alter role service_role bypassrls;
 
 create table public.trx_orders (
   id uuid primary key default gen_random_uuid()
@@ -97,4 +98,8 @@ alter table public.trx_whatsapp_login_sessions enable row level security;
 alter table public.trx_whatsapp_registration_sessions enable row level security;
 alter table public.trx_whatsapp_messages enable row level security;
 create policy trx_customers_backend_only on public.trx_customers
-  using (true) with check (true);
+  to service_role using (true) with check (true);
+
+grant select, insert, update, delete on public.trx_customers,
+  public.trx_whatsapp_login_sessions, public.trx_whatsapp_registration_sessions,
+  public.trx_whatsapp_messages, public.trx_orders to service_role;
