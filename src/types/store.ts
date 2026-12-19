@@ -139,6 +139,7 @@ export type BottomSheetType =
   | 'notifications'
   | 'productSpecs'
   | 'paymentMethods'
+  | 'paymentOptions'
   | 'savedItems'
   | 'vouchers'
   | 'editAddress'
