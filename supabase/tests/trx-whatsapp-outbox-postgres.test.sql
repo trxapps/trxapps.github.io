@@ -44,7 +44,7 @@ begin
     raise exception 'worker fencing failed';
   end if;
   if not public.trx_whatsapp_outbox_fail(
-    v_id, v_worker, true, now() + interval '5 seconds',
+    v_id, v_worker, true, now() + interval '1 second',
     '{"code":"TEMPORARY"}'::jsonb
   ) then raise exception 'retryable fail transition failed'; end if;
   if (select status from public.trx_whatsapp_outbox where id = v_id) <> 'pending' then
