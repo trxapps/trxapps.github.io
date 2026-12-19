@@ -190,3 +190,20 @@ Deno.test("AES-GCM payload encryption round-trips without external services", as
   const clear = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, encrypted);
   assertEquals(new TextDecoder().decode(clear), new TextDecoder().decode(original));
 });
+
+Deno.test("worker enforces its private trigger and required delivery configuration", async () => {
+  const worker = await read("../functions/trx-whatsapp-outbox-worker/index.ts");
+  for (const setting of [
+    "TRX_WHATSAPP_OUTBOX_WORKER_SECRET",
+    "WHATSAPP_OUTBOX_ENCRYPTION_KEY",
+    "WHATSAPP_ACCESS_TOKEN",
+    "WHATSAPP_PHONE_NUMBER_ID",
+    "SUPABASE_URL",
+    "SUPABASE_SERVICE_ROLE_KEY",
+  ]) assertStringIncludes(worker, setting);
+  assertStringIncludes(worker, 'req.headers.get("x-trx-worker-secret")');
+  assertStringIncludes(worker, "biz_opaque_callback_data: row.id");
+  assertStringIncludes(worker, "response.status === 408 || response.status >= 500");
+  assertStringIncludes(worker, "return status === 409 || status === 425 || status === 429");
+  assertStringIncludes(worker, "controller.abort()");
+});
