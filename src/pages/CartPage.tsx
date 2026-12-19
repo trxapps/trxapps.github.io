@@ -121,7 +121,7 @@ export function CartPage() {
             <button
               type="button"
               onClick={() => openProductDetail(item.itemGroupId)}
-              className="imgSquare w-16 rounded-2xl bg-[#F2F2F7] shrink-0 cursor-pointer"
+              className="square-image w-16 rounded-2xl bg-[#F2F2F7] shrink-0 cursor-pointer"
             >
               <ProductImage
                 src={item.image_link || item.image}
