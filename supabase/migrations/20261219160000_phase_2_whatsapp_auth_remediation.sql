@@ -45,7 +45,7 @@ begin
      or v_session.status <> 'pending'
      or v_session.expires_at <= now()
      or v_session.phone <> p_phone
-     or regexp_replace(v_session.phone, '[^0-9]', '', 'g') <> p_wa_id then
+     or v_session.wa_id is distinct from p_wa_id then
     return jsonb_build_object('status', 'invalid');
   end if;
 
