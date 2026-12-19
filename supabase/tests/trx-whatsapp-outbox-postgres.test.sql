@@ -12,7 +12,26 @@ declare
   v_register_id uuid := gen_random_uuid();
   v_result jsonb;
   v_claim public.trx_whatsapp_outbox%rowtype;
+  v_message_id uuid;
+  v_processing_token uuid := gen_random_uuid();
 begin
+  -- The migration's additive inbox column must fit the audited production baseline.
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'trx_whatsapp_messages'
+      and column_name = 'processing_token' and data_type = 'uuid'
+  ) then raise exception 'processing_token migration column missing'; end if;
+
+  insert into public.trx_whatsapp_messages (
+    direction, message_type, from_phone, status, payload, processing_token
+  ) values (
+    'inbound', 'text', '+60123456789', 'processing', '{}'::jsonb, v_processing_token
+  ) returning id into v_message_id;
+  update public.trx_whatsapp_messages
+    set status = 'processed', processing_token = null
+    where id = v_message_id and processing_token = v_processing_token;
+  if not found then raise exception 'inbound processing-token fencing fixture failed'; end if;
+
   -- Enqueue is idempotent for identical content and rejects key reuse.
   v_id := public.trx_whatsapp_outbox_enqueue(
     'test:enqueue:001', 'auth.challenge_prompt', '+60123456789',
@@ -137,6 +156,14 @@ begin
     v_register_id, '+60222222222', '60222222222'
   );
   if v_result->>'replayed' <> 'true' then raise exception 'registration replay failed'; end if;
+
+  -- Outbox table access is restricted to service_role.
+  if has_table_privilege('anon', 'public.trx_whatsapp_outbox', 'SELECT') then
+    raise exception 'anon unexpectedly has outbox SELECT privilege';
+  end if;
+  if not has_table_privilege('service_role', 'public.trx_whatsapp_outbox', 'SELECT') then
+    raise exception 'service_role is missing outbox SELECT privilege';
+  end if;
 
   -- Only service_role may execute the server-side RPC surface.
   if has_function_privilege('anon',
