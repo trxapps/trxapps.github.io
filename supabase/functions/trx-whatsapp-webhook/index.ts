@@ -25,8 +25,11 @@ async function handleMessage(db:any,m:any){
   await sendButtons(from,"Konfirmasi login akun TRX ini?", "TRX_AUTH_LOGIN_CONFIRM","TRX_AUTH_LOGIN_CANCEL");return;
  }
  if(text==="DAFTAR"){
-  const {data:session}=await db.from("trx_whatsapp_registration_sessions").select("id,name,phone,status,expires_at").eq("phone",phone).eq("status","pending").gt("expires_at",now).order("created_at",{ascending:false}).limit(1).maybeSingle();
+  const {data:session}=await db.from("trx_whatsapp_registration_sessions").select("id,name,phone,status,expires_at,wa_id").eq("phone",phone).eq("status","pending").gt("expires_at",now).order("created_at",{ascending:false}).limit(1).maybeSingle();
   if(!session){await sendText(from,"Sesi pendaftaran tidak ditemukan atau telah kedaluwarsa. Silakan mulai kembali dari website.");return;}
+  if(session.wa_id && session.wa_id !== from){await sendText(from,"Sesi pendaftaran ini sudah terhubung ke nomor WhatsApp lain.");return;}
+  const {error:bindError}=await db.from("trx_whatsapp_registration_sessions").update({wa_id:from,updated_at:now}).eq("id",session.id).eq("status","pending").or("wa_id.is.null,wa_id.eq."+from);
+  if(bindError){await sendText(from,"Sesi pendaftaran tidak dapat diverifikasi. Silakan mulai kembali.");return;}
   await sendButtons(from,"Halo "+session.name+", konfirmasi pembuatan akun TRX?", "TRX_AUTH_REGISTER_CONFIRM","TRX_AUTH_REGISTER_CANCEL");return;
  }
  if(loginReply){
@@ -43,7 +46,7 @@ async function handleMessage(db:any,m:any){
   if(!sent.response.ok)console.error("WhatsApp login link delivery failed",sent.result);return;
  }
  if(registerReply){
-  const {data:session}=await db.from("trx_whatsapp_registration_sessions").select("id,phone,status,expires_at").eq("phone",phone).eq("status","pending").gt("expires_at",now).order("created_at",{ascending:false}).limit(1).maybeSingle();
+  const {data:session}=await db.from("trx_whatsapp_registration_sessions").select("id,phone,status,expires_at,wa_id").eq("phone",phone).eq("wa_id",from).eq("status","pending").gt("expires_at",now).order("created_at",{ascending:false}).limit(1).maybeSingle();
   if(button==="TRX_AUTH_REGISTER_CANCEL"){if(session)await db.from("trx_whatsapp_registration_sessions").update({status:"cancelled",wa_id:from,updated_at:now}).eq("id",session.id);await sendText(from,"Pendaftaran dibatalkan. Anda dapat memulai kembali dari website.");return;}
   if(!session){await sendText(from,"Sesi pendaftaran tidak ditemukan atau telah kedaluwarsa. Silakan mulai kembali dari website.");return;}
   const {data:result,error}=await db.rpc("trx_confirm_whatsapp_registration",{p_session_id:session.id,p_phone:phone,p_wa_id:from});
