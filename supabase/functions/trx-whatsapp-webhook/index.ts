@@ -15,16 +15,23 @@ async function handleMessage(db:any,m:any):Promise<boolean>{
  const from=digits(m.from),phone="+"+from,text=typeof m.text?.body==="string"?m.text.body.trim().toUpperCase():"",button=replyId(m),now=new Date().toISOString();
  if(!from)return true;
  // Durable inbox: claim a new message once; allow a previously failed message to retry.
- let inboxId:string|null=null;
+ let inboxId:string|null=null,alreadyClaimed=false;
  if(m.id){
   const inserted=await db.from("trx_whatsapp_messages").insert({wamid:m.id,direction:"inbound",message_type:typeof m.type==="string"?m.type:"unknown",from_phone:phone,status:"queued",payload:m}).select("id").maybeSingle();
   if(!inserted.error){inboxId=inserted.data?.id??null;}
   else if(inserted.error.code==="23505"){
-   const prior=await db.from("trx_whatsapp_messages").select("id,status").eq("wamid",m.id).maybeSingle();
-   if(prior.error||!prior.data||prior.data.status!=="failed")return true;
-   inboxId=prior.data.id;
+   const prior=await db.from("trx_whatsapp_messages").select("id,status,updated_at").eq("wamid",m.id).maybeSingle();
+   if(prior.error||!prior.data)return false;
+   if(prior.data.status==="failed"){inboxId=prior.data.id;}
+   else if(prior.data.status==="processing"&&Date.parse(prior.data.updated_at)<Date.now()-5*60*1000){
+    const staleBefore=new Date(Date.now()-5*60*1000).toISOString();
+    const reclaimed=await db.from("trx_whatsapp_messages").update({status:"processing",error_details:null,updated_at:now}).eq("id",prior.data.id).eq("status","processing").lt("updated_at",staleBefore).select("id").maybeSingle();
+    if(reclaimed.error)throw Error("INBOUND_STALE_RECLAIM_FAILED");
+    if(!reclaimed.data)return false;
+    inboxId=prior.data.id;alreadyClaimed=true;
+   }else{return false;}
   }else{console.error("inbound message persistence failed",inserted.error.code);throw Error("INBOUND_DEDUPE_FAILED");}
-  if(inboxId){
+  if(inboxId&&!alreadyClaimed){
    const claimed=await db.from("trx_whatsapp_messages").update({status:"processing",error_details:null,updated_at:now}).eq("id",inboxId).in("status",["queued","failed"]).select("id").maybeSingle();
    if(claimed.error)throw Error("INBOUND_CLAIM_FAILED");
    if(!claimed.data)return false;
@@ -53,8 +60,9 @@ async function handleMessage(db:any,m:any):Promise<boolean>{
   const {data:customer}=await db.from("trx_customers").select("id").eq("phone",phone).maybeSingle();
   if(!customer){await db.from("trx_whatsapp_login_sessions").update({status:"cancelled",updated_at:now}).eq("id",session.id);await sendText(from,"Akun tidak ditemukan. Silakan periksa nomor atau daftar melalui WhatsApp.");return true;}
   const token=b64(crypto.getRandomValues(new Uint8Array(32))),tokenHash=await sha256(token);
-  const {error}=await db.from("trx_whatsapp_login_sessions").update({status:"confirmed",customer_id:customer.id,wa_id:from,session_token_hash:tokenHash,confirmed_at:now,updated_at:now}).eq("id",session.id).eq("status","pending");
-  if(error){await sendText(from,"Login belum dapat diproses. Silakan coba kembali.");return true;}
+  const {data:confirmed,error}=await db.from("trx_whatsapp_login_sessions").update({status:"confirmed",customer_id:customer.id,wa_id:from,session_token_hash:tokenHash,confirmed_at:now,updated_at:now}).eq("id",session.id).eq("status","pending").select("id").maybeSingle();
+  if(error){console.error("login session confirmation failed",error.code);throw Error("LOGIN_SESSION_CONFIRM_FAILED");}
+  if(!confirmed){await sendText(from,"Sesi login sudah digunakan atau kedaluwarsa. Silakan mulai kembali dari halaman login TRX.");return true;}
   const link=site()+"/auth/whatsapp#token="+encodeURIComponent(token);
   const sent=await graph(from,{type:"interactive",interactive:{type:"cta_url",body:{text:"Login berhasil dikonfirmasi. Buka tautan ini untuk menyelesaikan login ke TRX."},footer:{text:"TRXApps"},action:{name:"cta_url",parameters:{display_text:"Lanjutkan Login",url:link}}}});
   if(!sent.response.ok)console.error("WhatsApp login link delivery failed",sent.result);return true;
@@ -85,10 +93,10 @@ Deno.serve(async req=>{const url=new URL(req.url),verify=Deno.env.get("WHATSAPP_
    let inboxId:string|null=null;
    try{
     const claimed=await handleMessage(db,message);
-    if(message?.id&&claimed){const {data}=await db.from("trx_whatsapp_messages").select("id").eq("wamid",message.id).eq("status","processing").maybeSingle();inboxId=data?.id??null;if(inboxId)await db.from("trx_whatsapp_messages").update({status:"processed",error_details:null,updated_at:new Date().toISOString()}).eq("id",inboxId).eq("status","processing");}
+    if(message?.id&&claimed){const {data,error:lookupError}=await db.from("trx_whatsapp_messages").select("id").eq("wamid",message.id).eq("status","processing").maybeSingle();if(lookupError)throw Error("INBOUND_FINALIZE_LOOKUP_FAILED");inboxId=data?.id??null;if(inboxId){const {error:finalizeError}=await db.from("trx_whatsapp_messages").update({status:"processed",error_details:null,updated_at:new Date().toISOString()}).eq("id",inboxId).eq("status","processing");if(finalizeError)throw Error("INBOUND_FINALIZE_FAILED");}}
    }catch(error){
-    if(message?.id){const {data}=await db.from("trx_whatsapp_messages").select("id").eq("wamid",message.id).eq("status","processing").maybeSingle();inboxId=data?.id??null;}
-    if(inboxId)await db.from("trx_whatsapp_messages").update({status:"failed",error_details:{message:error instanceof Error?error.message:"unknown"},updated_at:new Date().toISOString()}).eq("id",inboxId).eq("status","processing");
+    if(message?.id){const {data,error:lookupError}=await db.from("trx_whatsapp_messages").select("id").eq("wamid",message.id).eq("status","processing").maybeSingle();if(lookupError)console.error("inbound failure lookup failed",lookupError.code);inboxId=data?.id??null;}
+    if(inboxId){const {error:failureUpdateError}=await db.from("trx_whatsapp_messages").update({status:"failed",error_details:{message:error instanceof Error?error.message:"unknown"},updated_at:new Date().toISOString()}).eq("id",inboxId).eq("status","processing");if(failureUpdateError)console.error("inbound failure status update failed",failureUpdateError.code);}
     throw error;
    }
   }
