@@ -1,6 +1,8 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.4";
 
+type DbClient = ReturnType<typeof createClient<any>>;
+
 type OutboxRow = {
   id: string;
   event_type: string;
@@ -24,6 +26,10 @@ function decodeBase64Url(value: string): Uint8Array {
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
 
+function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+}
+
 async function decryptPayload(ciphertext: string): Promise<Record<string, unknown>> {
   const encodedKey = Deno.env.get("WHATSAPP_OUTBOX_ENCRYPTION_KEY") ?? "";
   if (!encodedKey) throw new Error("OUTBOX_ENCRYPTION_KEY_NOT_CONFIGURED");
@@ -33,7 +39,7 @@ async function decryptPayload(ciphertext: string): Promise<Record<string, unknow
   if (packed.length < 29) throw new Error("OUTBOX_CIPHERTEXT_INVALID");
   const iv = packed.slice(0, 12);
   const encrypted = packed.slice(12);
-  const key = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["decrypt"]);
+  const key = await crypto.subtle.importKey("raw", toArrayBuffer(keyBytes), "AES-GCM", false, ["decrypt"]);
   const clear = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, encrypted);
   const parsed: unknown = JSON.parse(new TextDecoder().decode(clear));
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -113,7 +119,7 @@ function isRetryable(error: unknown): boolean {
     status === 429 || status >= 500;
 }
 
-async function failItem(db: ReturnType<typeof createClient>, row: OutboxRow, workerId: string, error: unknown) {
+async function failItem(db: DbClient, row: OutboxRow, workerId: string, error: unknown) {
   const retryable = isRetryable(error);
   const attempt = row.attempt_count;
   const retryMs = Number((error as { retryAfterMs?: number })?.retryAfterMs);
@@ -141,7 +147,7 @@ async function failItem(db: ReturnType<typeof createClient>, row: OutboxRow, wor
 }
 
 async function recordHistory(
-  db: ReturnType<typeof createClient>,
+  db: DbClient,
   row: OutboxRow,
   messageId: string,
   payload: Record<string, unknown>,
@@ -188,7 +194,7 @@ Deno.serve(async (req) => {
     Deno.env.get("SUPABASE_SECRET_KEY") ?? "";
   if (!url || !service) return json({ error: "SERVER_CONFIGURATION_ERROR" }, 500);
 
-  const db = createClient(url, service, {
+  const db = createClient<any>(url, service, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   try {
