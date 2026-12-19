@@ -191,6 +191,17 @@ Deno.serve(async (req) => {
   const db = createClient(url, service, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+  try {
+    graphConfig();
+    const configuredKey = Deno.env.get("WHATSAPP_OUTBOX_ENCRYPTION_KEY") ?? "";
+    if (decodeBase64Url(configuredKey).length !== 32) {
+      throw new Error("OUTBOX_ENCRYPTION_KEY_INVALID");
+    }
+  } catch (error) {
+    console.error("outbox worker configuration invalid", (error as Error)?.message ?? "unknown");
+    return json({ error: "WORKER_CONFIGURATION_ERROR" }, 500);
+  }
+
   const workerId = crypto.randomUUID();
   const { data: rows, error: claimError } = await db.rpc("trx_whatsapp_outbox_claim", {
     p_worker_id: workerId,
