@@ -153,7 +153,7 @@ async function enqueueButtons(
   });
 }
 
-async function handleMessage(db: any, message: any): Promise<boolean> {
+async function handleMessage(db: any, message: any, claimToken: string): Promise<boolean> {
   const from = digits(message.from);
   const phone = "+" + from;
   const text = typeof message.text?.body === "string"
@@ -172,12 +172,14 @@ async function handleMessage(db: any, message: any): Promise<boolean> {
       direction: "inbound",
       message_type: typeof message.type === "string" ? message.type : "unknown",
       from_phone: phone,
-      status: "queued",
+      status: "processing",
+      processing_token: claimToken,
       payload: message,
     }).select("id").maybeSingle();
 
     if (!inserted.error) {
       inboxId = inserted.data?.id ?? null;
+      alreadyClaimed = Boolean(inboxId);
     } else if (inserted.error.code === "23505") {
       const prior = await db.from("trx_whatsapp_messages")
         .select("id,status,updated_at")
@@ -192,7 +194,7 @@ async function handleMessage(db: any, message: any): Promise<boolean> {
       ) {
         const staleBefore = new Date(Date.now() - 5 * 60 * 1000).toISOString();
         const reclaimed = await db.from("trx_whatsapp_messages")
-          .update({ status: "processing", error_details: null, updated_at: now })
+          .update({ status: "processing", processing_token: claimToken, error_details: null, updated_at: now })
           .eq("id", prior.data.id)
           .eq("status", "processing")
           .lt("updated_at", staleBefore)
@@ -212,7 +214,7 @@ async function handleMessage(db: any, message: any): Promise<boolean> {
 
     if (inboxId && !alreadyClaimed) {
       const claimed = await db.from("trx_whatsapp_messages")
-        .update({ status: "processing", error_details: null, updated_at: now })
+        .update({ status: "processing", processing_token: claimToken, error_details: null, updated_at: now })
         .eq("id", inboxId)
         .in("status", ["queued", "failed"])
         .select("id")
@@ -507,15 +509,41 @@ Deno.serve(async (request) => {
   try {
     for (const entry of payload?.entry ?? []) {
       for (const change of entry?.changes ?? []) {
+        for (const delivery of change?.value?.statuses ?? []) {
+          const outboxId = delivery?.biz_opaque_callback_data;
+          const providerId = delivery?.id;
+          const deliveryStatus = delivery?.status;
+          if (
+            typeof outboxId === "string" &&
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(outboxId) &&
+            typeof providerId === "string" &&
+            ["sent", "delivered", "read"].includes(deliveryStatus)
+          ) {
+            const { data, error } = await db.rpc("trx_whatsapp_outbox_reconcile", {
+              p_outbox_id: outboxId,
+              p_provider_message_id: providerId,
+              p_delivery_status: deliveryStatus,
+            });
+            if (error) {
+              console.error("outbox delivery reconciliation failed", error.code);
+              throw new Error("OUTBOX_DELIVERY_RECONCILIATION_FAILED");
+            }
+            if (data !== true) {
+              console.warn("outbox delivery callback did not match an active record", outboxId);
+            }
+          }
+        }
         for (const message of change?.value?.messages ?? []) {
           let inboxId: string | null = null;
+          const claimToken = crypto.randomUUID();
           try {
-            const claimed = await handleMessage(db, message);
+            const claimed = await handleMessage(db, message, claimToken);
             if (message?.id && claimed) {
               const { data, error } = await db.from("trx_whatsapp_messages")
                 .select("id")
                 .eq("wamid", message.id)
                 .eq("status", "processing")
+                .eq("processing_token", claimToken)
                 .maybeSingle();
               if (error) throw new Error("INBOUND_FINALIZE_LOOKUP_FAILED");
               inboxId = data?.id ?? null;
@@ -527,7 +555,8 @@ Deno.serve(async (request) => {
                     updated_at: new Date().toISOString(),
                   })
                   .eq("id", inboxId)
-                  .eq("status", "processing");
+                  .eq("status", "processing")
+                  .eq("processing_token", claimToken);
                 if (finalizeError) throw new Error("INBOUND_FINALIZE_FAILED");
               }
             }
@@ -537,6 +566,7 @@ Deno.serve(async (request) => {
                 .select("id")
                 .eq("wamid", message.id)
                 .eq("status", "processing")
+                .eq("processing_token", claimToken)
                 .maybeSingle();
               if (lookupError) console.error("inbound failure lookup failed", lookupError.code);
               inboxId = data?.id ?? null;
@@ -549,7 +579,8 @@ Deno.serve(async (request) => {
                   updated_at: new Date().toISOString(),
                 })
                 .eq("id", inboxId)
-                .eq("status", "processing");
+                .eq("status", "processing")
+                .eq("processing_token", claimToken);
               if (failureError) {
                 console.error("inbound failure status update failed", failureError.code);
               }
