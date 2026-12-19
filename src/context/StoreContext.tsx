@@ -130,6 +130,8 @@ interface StoreContextValue {
   setOrderNote: React.Dispatch<React.SetStateAction<string>>;
   paymentMethod: PaymentMethodId;
   setPaymentMethod: React.Dispatch<React.SetStateAction<PaymentMethodId>>;
+  paymentChannel: string;
+  setPaymentChannel: React.Dispatch<React.SetStateAction<string>>;
 
   // Cart Totals
   cartCount: number;
@@ -345,6 +347,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [orderNote, setOrderNote] = useState<string>('');
   const [paymentMethod, setPaymentMethod] =
     useState<PaymentMethodId>('online_banking');
+  const [paymentChannel, setPaymentChannel] = useState<string>('FPX Instant');
 
   // 5. Derived Data
   const categories = useMemo(() => {
@@ -814,6 +817,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setOrderNote,
     paymentMethod,
     setPaymentMethod,
+    paymentChannel,
+    setPaymentChannel,
     cartCount,
     cartSubtotal,
     promoDiscount,
