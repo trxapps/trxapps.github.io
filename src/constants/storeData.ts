@@ -37,29 +37,25 @@ export const PAYMENT_METHODS: PaymentMethodOption[] = [
   {
     id: 'cash',
     title: 'Cash Payments',
-    subtitle: 'Pay cash on delivery or at store',
-    channels: ['Cash on Delivery (COD)', 'Pay in Store'],
+    subtitle: 'Cash payment for your order',
     icon: 'cash'
   },
   {
     id: 'online_banking',
     title: 'Online Banking / Bank Transfers',
-    subtitle: 'FPX, Maybank2u, CIMB Clicks & Bank Transfer',
-    channels: ['FPX Instant', 'Maybank2u', 'CIMB Clicks', 'Public Bank'],
+    subtitle: 'Pay via online banking or bank transfer',
     icon: 'online_banking'
   },
   {
     id: 'ewallet',
     title: 'E-Wallets (Digital Wallets)',
-    subtitle: "Touch 'n Go eWallet, GrabPay, Boost & ShopeePay",
-    channels: ["Touch 'n Go eWallet", 'GrabPay', 'Boost', 'ShopeePay'],
+    subtitle: 'Pay using a digital wallet',
     icon: 'ewallet'
   },
   {
     id: 'qr',
     title: 'QR Code Payments',
-    subtitle: 'DuitNow QR — Scan & pay instantly',
-    channels: ['DuitNow QR', 'Instant QR'],
+    subtitle: 'Scan a QR code to pay',
     icon: 'qr'
   }
 ];
