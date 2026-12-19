@@ -17,7 +17,7 @@ async function check(p:string,v:string){try{const [alg,r,s,h]=v.split("$");if(al
 const attempts=new Map<string,{count:number;until:number}>();function limited(k:string){const now=Date.now(),v=attempts.get(k);if(!v||v.until<now){attempts.set(k,{count:1,until:now+60000});return false;}return ++v.count>8;}
 const clean=(v:unknown,n:number)=>typeof v==="string"?v.trim().slice(0,n):"";
 Deno.serve(async req=>{if(req.method==="OPTIONS")return new Response("ok",{headers:cors});const path=new URL(req.url).pathname.split("/").filter(Boolean).at(-1)??"";
- let secret:string;try{secret=await getJwtSecret();}catch{return json({error:"SERVER_CONFIGURATION_ERROR"},500);}
+ try{await getJwtSecret();}catch{return json({error:"SERVER_CONFIGURATION_ERROR"},500);}
  const url=Deno.env.get("SUPABASE_URL"),service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")??Deno.env.get("SUPABASE_SECRET_KEY");if(!url||!service)return json({error:"SERVER_CONFIGURATION_ERROR"},500);
  const db=createClient(url,service,{auth:{autoRefreshToken:false,persistSession:false}});
  if(req.method==="GET"&&(path==="me"||path==="orders")){const h=req.headers.get("authorization")??"",claims=h.startsWith("Bearer ")?await verify(h.slice(7)):null;if(!claims)return json({error:"UNAUTHORIZED"},401);
