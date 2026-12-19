@@ -87,3 +87,37 @@ These checks were read-only. They do not apply the migration or prove runtime be
 - No PR has been opened and no merge has been made.
 - No changes have been made to `main`.
 - Runtime tests and Deno type-check have not been run in this environment; source is prepared for review, not certified production-ready.
+
+
+## Validation follow-up — 2026-12-19
+
+### Deno CI
+
+- Added `.github/workflows/phase-2-auth-validation.yml`.
+- Workflow run: [#1 — Phase 2 Authentication Validation](https://github.com/trxapps/trxapps.github.io/actions/runs/50464301740).
+- At the time of this report, GitHub Actions reported the run as **queued**; no Deno check result is available yet.
+- Local environment did not have Deno installed, so no local `deno check` result is claimed.
+
+### Read-only schema and state checks
+
+- Login status constraint supports `pending`, `confirmed`, `expired`, `cancelled`, and `consumed`.
+- Registration status constraint supports `pending`, `confirmed`, `cancelled`, and `expired`.
+- `trx_whatsapp_messages.wamid` has a unique index.
+- Order table contains `id` and `customer_phone`, which are used by the existing order Flow launch.
+- There were **2 pending login sessions** and **2 pending registration sessions** at the time of inspection. These records were not modified.
+
+### Source-level regression review
+
+- Compared the Phase 2 webhook with the Phase 1 baseline. The order UUID lookup, customer-phone match, Flow ID environment variable, Flow token, Flow ID, CTA, and `WELCOME` navigation payload remain present.
+- The original webhook also only launched the Flow; it did not contain a Flow response-submission handler. No claim is made that Flow submission/confirmation processing has been tested here.
+- The Phase 2 webhook inserts the inbound `wamid` before performing side effects. This prevents duplicate processing, but a transient downstream failure after the insert can make a Meta retry get ignored. This is an at-most-once delivery tradeoff and should be addressed with a durable processing/retry state machine before production release.
+
+### Runtime test status
+
+The following scenarios are specified but **not executed**:
+
+- Login token exchange: valid token, expired token, malformed token, replayed token, and concurrent replay.
+- Registration confirmation: first confirmation, duplicate confirmation, expired challenge, mismatched sender ID, duplicate phone, and duplicate email.
+- WhatsApp order Flow: valid UUID and matching phone, wrong phone, unknown order, missing Flow configuration, Graph API success/failure, and Meta retry behavior.
+
+These tests require an isolated staging/test Supabase project and WhatsApp test number (or a fully mocked integration harness). Production currently has pending sessions, and this review did not mutate production data or send WhatsApp messages. No migration or Edge Function deployment was performed.
