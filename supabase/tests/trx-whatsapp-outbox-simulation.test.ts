@@ -76,6 +76,26 @@ Deno.test("webhook and worker use the same outbox RPC contract", async () => {
   assertStringIncludes(webhook, "trx_whatsapp_outbox_reconcile");
 });
 
+Deno.test("SQL RPC signatures retain the parameters used by webhook and worker", async () => {
+  const [webhook, worker, migration] = await Promise.all([
+    read("../functions/trx-whatsapp-webhook/index.ts"),
+    read("../functions/trx-whatsapp-outbox-worker/index.ts"),
+    read("../migrations/20261219170000_create_trx_whatsapp_outbox.sql"),
+  ]);
+  for (const parameter of [
+    "p_idempotency_key", "p_event_type", "p_to_phone", "p_payload",
+    "p_secret_payload_ciphertext", "p_max_attempts",
+    "p_session_id", "p_customer_id", "p_wa_id", "p_token_hash",
+  ]) assertStringIncludes(webhook, parameter);
+  for (const parameter of [
+    "p_worker_id", "p_limit", "p_lease_seconds", "p_outbox_id",
+    "p_provider_message_id", "p_retryable", "p_next_attempt_at", "p_error",
+  ]) assertStringIncludes(worker, parameter);
+  assertStringIncludes(migration, "trx_whatsapp_outbox_claim(\n  p_worker_id uuid,\n  p_limit integer default 10,\n  p_lease_seconds integer default 120");
+  assertStringIncludes(migration, "trx_whatsapp_outbox_reconcile(\n  p_outbox_id uuid,\n  p_provider_message_id text,\n  p_delivery_status text");
+  assertStringIncludes(migration, "trx_whatsapp_outbox_fail(\n  p_outbox_id uuid,\n  p_worker_id uuid,\n  p_retryable boolean,\n  p_next_attempt_at timestamptz,\n  p_error jsonb");
+});
+
 Deno.test("webhook enqueues outbound messages; worker owns Graph API delivery", async () => {
   const webhook = await read("../functions/trx-whatsapp-webhook/index.ts");
   const worker = await read("../functions/trx-whatsapp-outbox-worker/index.ts");
