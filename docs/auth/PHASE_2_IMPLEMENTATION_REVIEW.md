@@ -157,9 +157,9 @@ These tests require an isolated staging/test Supabase project and WhatsApp test 
 - Replaced the source definition of `trx_confirm_whatsapp_registration` so customer creation, session confirmation, and success-notification enqueue share one transaction.
 - Enabled RLS and revoked direct access from `PUBLIC`, `anon`, and `authenticated`; table and RPC privileges are granted to `service_role` only.
 
-### Important integration hold
+### Integration status (supersedes the earlier hold below)
 
-The existing webhook has **not yet** been refactored to call the new login RPC or to stop sending registration/login notifications directly. Therefore this migration must **not** be applied or deployed yet: doing so without the next webhook/worker source phase could result in duplicate registration messages and login messages that are queued but never dispatched. The next source phase must add the worker and route all outbound sends through the outbox before any database application is considered.
+The webhook has now been refactored on this branch to enqueue outbound messages, and the outbox worker source has been added. The migration is still **not ready to apply** until the complete source set is reviewed and validated, required secrets are provisioned through an approved process, and a worker schedule is prepared. Do not deploy the webhook ahead of the migration and required secrets.
 
 ### Validation and production status
 
@@ -199,3 +199,12 @@ No secret values are stored in Git.
 - Outbound history persistence is best-effort; delivery state of record is the outbox row and provider message ID.
 - The worker has no Cron schedule yet. A separately approved scheduling step is required after validation.
 - Backend remains **not validated and not production-ready**.
+
+
+### Automatic GitHub Actions result
+
+- Push of the webhook source triggered the existing workflow automatically; no manual test run was initiated.
+- Run [#14](https://github.com/trxapps/trxapps.github.io/actions/runs/50466062937) failed at the first `deno check` target, `trx-custom-auth/index.ts`, with TS2322: `Uint8Array<ArrayBufferLike>` is not assignable to `BufferSource` (line 14 in that file).
+- The workflow stopped at this first error. It did not reach the webhook check.
+- The current workflow does not include `trx-whatsapp-outbox-worker`, so the new worker has not been type-checked by this workflow.
+- This is an observed CI failure, not a passing validation result. No fix or rerun was performed as part of this source task.
