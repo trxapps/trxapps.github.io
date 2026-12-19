@@ -158,16 +158,16 @@ async function recordHistory(
   db: DbClient,
   row: OutboxRow,
   messageId: string,
-  payload: Record<string, unknown>,
 ) {
-  const messageType = typeof payload.type === "string" ? payload.type : "unknown";
+  // Keep message history metadata-only. Never persist the decrypted provider
+  // payload: login CTA URLs contain a one-time bearer token in the URL fragment.
   const { error } = await db.from("trx_whatsapp_messages").insert({
     wamid: messageId,
     direction: "outbound",
-    message_type: messageType,
+    message_type: row.event_type,
     to_phone: row.to_phone,
     status: "sent",
-    payload: { ...payload, outbox_id: row.id },
+    payload: { outbox_id: row.id, event_type: row.event_type },
   });
   if (error && error.code !== "23505") {
     // Meta has accepted the send. Never retry the send merely because history logging failed.
@@ -252,7 +252,7 @@ Deno.serve(async (req) => {
       }
       sent++;
       try {
-        await recordHistory(db, row, result.messageId, payload);
+        await recordHistory(db, row, result.messageId);
       } catch (_historyError) {
         // A history write failure must never turn an accepted send into a retry.
         console.error("outbound history write threw", row.id);
