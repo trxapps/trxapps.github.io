@@ -551,6 +551,7 @@ Deno.serve(async (request) => {
                 const { error: finalizeError } = await db.from("trx_whatsapp_messages")
                   .update({
                     status: "processed",
+                    processing_token: null,
                     error_details: null,
                     updated_at: new Date().toISOString(),
                   })
@@ -575,6 +576,7 @@ Deno.serve(async (request) => {
               const { error: failureError } = await db.from("trx_whatsapp_messages")
                 .update({
                   status: "failed",
+                  processing_token: null,
                   error_details: { message: error instanceof Error ? error.message : "unknown" },
                   updated_at: new Date().toISOString(),
                 })
