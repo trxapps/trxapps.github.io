@@ -1,6 +1,6 @@
 # TRX WhatsApp Durable Outbound Outbox — Design Decision
 
-**Status:** Design finalized for implementation review; not deployed  
+**Status:** SQL/RPC source implemented on branch; not applied or validated  
 **Repository:** `trxapps/trxapps.github.io`  
 **Branch:** `audit/phase-2-backend-auth`  
 **Scope:** WhatsApp authentication and order-confirmation notifications
@@ -155,9 +155,11 @@ Manual replay must be an explicit operator action. Requeue only after inspecting
 - No use of Edge Runtime background tasks as the durable queue.
 - No modification of production database, secrets, Cron jobs, Edge Functions, or WhatsApp messages as part of this design document.
 
-## 11. Current release gate
+## 11. Current implementation and release gate
 
-This document is a design decision only. No outbox table/migration, RPC, worker, secret, Cron schedule, test, or deployment is created by this document. Backend remains **not validated and not production-ready** until the separate staging validation and production approval gates are completed.
+The SQL/RPC source is now present in `supabase/migrations/20261219170000_create_trx_whatsapp_outbox.sql` on `audit/phase-2-backend-auth`. It has not been applied to any database. The worker, webhook refactor, secret provisioning, Cron schedule, integration tests, and deployment are still outstanding. The existing webhook must be refactored before this migration can be applied, otherwise direct sends and queued sends can overlap or queued messages can remain undispatched.
+
+Backend remains **not validated and not production-ready**. No production database, secret, Cron job, Edge Function, or WhatsApp message was changed.
 
 ## References
 
