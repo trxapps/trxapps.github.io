@@ -185,14 +185,22 @@ async function handleMessage(db: any, message: any, claimToken: string): Promise
         .select("id,status,updated_at")
         .eq("wamid", message.id)
         .maybeSingle();
-      if (prior.error || !prior.data) return false;
+      if (prior.error || !prior.data) {
+        throw new Error("INBOUND_DEDUPE_LOOKUP_FAILED");
+      }
+      if (["processed", "sent", "delivered", "read"].includes(prior.data.status)) {
+        // A completed duplicate is safe to acknowledge without replaying effects.
+        return false;
+      }
       if (prior.data.status === "failed" || prior.data.status === "queued") {
         inboxId = prior.data.id;
-      } else if (
-        prior.data.status === "processing" &&
-        Date.parse(prior.data.updated_at) < Date.now() - 5 * 60 * 1000
-      ) {
+      } else if (prior.data.status === "processing") {
+        const updatedAt = Date.parse(prior.data.updated_at);
         const staleBefore = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+        if (!Number.isFinite(updatedAt) || updatedAt >= Date.now() - 5 * 60 * 1000) {
+          // Do not ACK an in-flight delivery: Meta must retry if the owner crashes.
+          throw new Error("INBOUND_DUPLICATE_STILL_PROCESSING");
+        }
         const reclaimed = await db.from("trx_whatsapp_messages")
           .update({ status: "processing", processing_token: claimToken, error_details: null, updated_at: now })
           .eq("id", prior.data.id)
@@ -201,11 +209,21 @@ async function handleMessage(db: any, message: any, claimToken: string): Promise
           .select("id")
           .maybeSingle();
         if (reclaimed.error) throw new Error("INBOUND_STALE_RECLAIM_FAILED");
-        if (!reclaimed.data) return false;
+        if (!reclaimed.data) {
+          // A concurrent worker may have completed/reclaimed it. Re-read before deciding.
+          const latest = await db.from("trx_whatsapp_messages")
+            .select("status")
+            .eq("id", prior.data.id)
+            .maybeSingle();
+          if (latest.error) throw new Error("INBOUND_RECLAIM_VERIFY_FAILED");
+          if (["processed", "sent", "delivered", "read"].includes(latest.data?.status)) return false;
+          throw new Error("INBOUND_STALE_RECLAIM_RACE");
+        }
         inboxId = prior.data.id;
         alreadyClaimed = true;
       } else {
-        return false;
+        // Unknown/nonterminal states are not safe to acknowledge as completed.
+        throw new Error("INBOUND_DUPLICATE_NOT_TERMINAL");
       }
     } else {
       console.error("inbound message persistence failed", inserted.error.code);
