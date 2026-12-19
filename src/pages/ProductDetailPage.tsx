@@ -263,7 +263,7 @@ export function ProductDetailPage() {
             </span>
           </div>
 
-          <div className="flex flex-wrap gap-2.5">
+          <div className="flex flex-nowrap gap-2.5 overflow-x-auto overflow-y-hidden ios-scroll-area">
             {variants.map((v, idx) => {
               const isSelected = idx === selectedVariantIdx;
               return (
@@ -275,7 +275,7 @@ export function ProductDetailPage() {
                   }}
                   aria-label={v.color}
                   title={v.color}
-                  className={`p-1 rounded-2xl border-2 transition-all cursor-pointer active:scale-95 ${
+                  className={`shrink-0 p-1 rounded-2xl border-2 transition-all cursor-pointer active:scale-95 ${
                     isSelected
                       ? 'border-[#007AFF] bg-[#007AFF]/5'
                       : 'border-transparent bg-[#F2F2F7]'
