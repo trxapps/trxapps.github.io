@@ -6,7 +6,7 @@ async function validSignature(raw:string,header:string|null,secret:string){if(!s
 const digits=(v:unknown)=>typeof v==="string"?v.replace(/\D/g,""):"";
 const b64=(bytes:Uint8Array)=>{let s="";for(const b of bytes)s+=String.fromCharCode(b);return btoa(s).replaceAll("=","").replaceAll("+","-").replaceAll("/","_");};
 async function sha256(v:string){const d=await crypto.subtle.digest("SHA-256",enc.encode(v));return Array.from(new Uint8Array(d)).map(x=>x.toString(16).padStart(2,"0")).join("");}
-async function graph(to:string,payload:unknown){const token=Deno.env.get("WHATSAPP_ACCESS_TOKEN")??Deno.env.get("META_WHATSAPP_ACCESS_TOKEN")??"",phoneId=Deno.env.get("WHATSAPP_PHONE_NUMBER_ID")??Deno.env.get("META_WHATSAPP_PHONE_NUMBER_ID")??"",version=Deno.env.get("WHATSAPP_API_VERSION")??Deno.env.get("META_GRAPH_API_VERSION")??"v23.0";if(!token||!phoneId)throw Error("WHATSAPP_NOT_CONFIGURED");const response=await fetch("https://graph.facebook.com/"+version+"/"+phoneId+"/messages",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",to,...payload})});const result=await response.json().catch(()=>({}));return {response,result};}
+async function graph(to:string,payload:unknown){const token=Deno.env.get("WHATSAPP_ACCESS_TOKEN")??Deno.env.get("META_WHATSAPP_ACCESS_TOKEN")??"",phoneId=Deno.env.get("WHATSAPP_PHONE_NUMBER_ID")??Deno.env.get("META_WHATSAPP_PHONE_NUMBER_ID")??"",version=Deno.env.get("WHATSAPP_API_VERSION")??Deno.env.get("META_GRAPH_API_VERSION")??"v23.0";if(!token||!phoneId)throw Error("WHATSAPP_NOT_CONFIGURED");const response=await fetch("https://graph.facebook.com/"+version+"/"+phoneId+"/messages",{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify({messaging_product:"whatsapp",to,...payload})});const result=await response.json().catch(()=>({}));if(!response.ok)throw Error("WHATSAPP_GRAPH_SEND_FAILED:"+response.status);return {response,result};}
 const sendText=(to:string,body:string)=>graph(to,{type:"text",text:{preview_url:false,body}});
 const sendButtons=(to:string,body:string,yes:string,no:string)=>graph(to,{type:"interactive",interactive:{type:"button",body:{text:body},footer:{text:"TRXApps"},action:{buttons:[{type:"reply",reply:{id:yes,title:"Konfirmasi"}},{type:"reply",reply:{id:no,title:"Batal"}}]}}});
 const replyId=(m:any)=>m?.interactive?.button_reply?.id??m?.button?.payload??m?.interactive?.list_reply?.id??"";
@@ -14,8 +14,22 @@ const site=()=> (Deno.env.get("APP_URL")??"https://trxapps.github.io").replace(/
 async function handleMessage(db:any,m:any){
  const from=digits(m.from),phone="+"+from,text=typeof m.text?.body==="string"?m.text.body.trim().toUpperCase():"",button=replyId(m),now=new Date().toISOString();
  if(!from)return;
- // Durable idempotency: never process the same Meta message ID twice.
- if(m.id){const {error}=await db.from("trx_whatsapp_messages").insert({wamid:m.id,direction:"inbound",message_type:typeof m.type==="string"?m.type:"unknown",from_phone:phone,payload:m});if(error){if(error.code==="23505")return;console.error("inbound message persistence failed",error.code);throw Error("INBOUND_DEDUPE_FAILED");}}
+ // Durable inbox: claim a new message once; allow a previously failed message to retry.
+ let inboxId:string|null=null;
+ if(m.id){
+  const inserted=await db.from("trx_whatsapp_messages").insert({wamid:m.id,direction:"inbound",message_type:typeof m.type==="string"?m.type:"unknown",from_phone:phone,status:"queued",payload:m}).select("id").maybeSingle();
+  if(!inserted.error){inboxId=inserted.data?.id??null;}
+  else if(inserted.error.code==="23505"){
+   const prior=await db.from("trx_whatsapp_messages").select("id,status").eq("wamid",m.id).maybeSingle();
+   if(prior.error||!prior.data||prior.data.status!=="failed")return;
+   inboxId=prior.data.id;
+  }else{console.error("inbound message persistence failed",inserted.error.code);throw Error("INBOUND_DEDUPE_FAILED");}
+  if(inboxId){
+   const claimed=await db.from("trx_whatsapp_messages").update({status:"processing",error_details:null,updated_at:now}).eq("id",inboxId).in("status",["queued","failed"]).select("id").maybeSingle();
+   if(claimed.error)throw Error("INBOUND_CLAIM_FAILED");
+   if(!claimed.data)return;
+  }
+ }
  const loginReply=button==="TRX_AUTH_LOGIN_CONFIRM"||button==="TRX_AUTH_LOGIN_CANCEL";
  const registerReply=button==="TRX_AUTH_REGISTER_CONFIRM"||button==="TRX_AUTH_REGISTER_CANCEL";
  if(text==="LOGIN"){
@@ -65,6 +79,13 @@ Deno.serve(async req=>{const url=new URL(req.url),verify=Deno.env.get("WHATSAPP_
  let payload:any;try{payload=JSON.parse(raw)}catch{return json({error:"INVALID_JSON"},400);}
  const supabaseUrl=Deno.env.get("SUPABASE_URL")??"",service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")??Deno.env.get("SUPABASE_SECRET_KEY")??"";if(!supabaseUrl||!service)return json({error:"SERVER_CONFIGURATION_ERROR"},500);
  const db=createClient(supabaseUrl,service,{auth:{persistSession:false,autoRefreshToken:false}});
- try{for(const entry of payload?.entry??[])for(const change of entry?.changes??[])for(const message of change?.value?.messages??[])await handleMessage(db,message);return json({received:true});}
- catch(e){console.error("WhatsApp webhook processing failed",e instanceof Error?e.message:"unknown");return json({error:"WEBHOOK_PROCESSING_FAILED"},500);}
+ try{
+  for(const entry of payload?.entry??[])for(const change of entry?.changes??[])for(const message of change?.value?.messages??[]){
+   let inboxId:string|null=null;
+   if(message?.id){const {data}=await db.from("trx_whatsapp_messages").select("id,status").eq("wamid",message.id).maybeSingle();if(data?.status==="processing")inboxId=data.id;}
+   try{await handleMessage(db,message);if(inboxId)await db.from("trx_whatsapp_messages").update({status:"processed",error_details:null,updated_at:new Date().toISOString()}).eq("id",inboxId).eq("status","processing");}
+   catch(error){if(inboxId)await db.from("trx_whatsapp_messages").update({status:"failed",error_details:{message:error instanceof Error?error.message:"unknown"},updated_at:new Date().toISOString()}).eq("id",inboxId).eq("status","processing");throw error;}
+  }
+  return json({received:true});
+ }catch(e){console.error("WhatsApp webhook processing failed",e instanceof Error?e.message:"unknown");return json({error:"WEBHOOK_PROCESSING_FAILED"},500);}
 });
