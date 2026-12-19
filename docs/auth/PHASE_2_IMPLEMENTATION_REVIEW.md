@@ -167,3 +167,35 @@ The existing webhook has **not yet** been refactored to call the new login RPC o
 - No SQL was executed against Supabase; no production schema, data, secrets, or Cron jobs were changed.
 - No Edge Function was deployed and no WhatsApp message was sent.
 - No tests or Deno checks were run manually. This source is not validated and is not production-ready.
+
+
+## Outbox worker and webhook refactor — 2026-12-19
+
+### Source changes on `audit/phase-2-backend-auth`
+
+- Added `supabase/functions/trx-whatsapp-outbox-worker/index.ts`.
+- Refactored `trx-whatsapp-webhook` so LOGIN/DAFTAR prompts, cancellation replies, login links, registration notifications, and order Flow prompts are enqueued instead of sent directly to Meta.
+- Login confirmation now encrypts the complete CTA login-link payload with AES-256-GCM and calls `trx_confirm_whatsapp_login`, which atomically confirms the challenge and inserts the outbox row. The plaintext token is not written to ordinary outbox JSON or logs.
+- Registration confirmation uses the existing atomic registration RPC; its success notification is enqueued in the same transaction and is not sent directly by the webhook.
+- Worker claims a bounded batch, decrypts sensitive payloads only immediately before send, sends to Meta with a timeout, records the provider message ID, clears ciphertext on success, and records sanitized retry/dead-letter failures.
+- Worker invocation is protected by `TRX_WHATSAPP_OUTBOX_WORKER_SECRET`; the worker also requires the existing Supabase service-role secret and WhatsApp Graph API credentials.
+- `supabase/config.toml` now declares the worker endpoint with platform JWT verification disabled because it authenticates using its dedicated shared secret. The secret must be provisioned before any endpoint deployment.
+- The worker best-effort inserts outbound conversation history after Meta acceptance. A history insert failure does not resend a message already accepted by Meta.
+
+### Required secrets before any deployment
+
+- `WHATSAPP_OUTBOX_ENCRYPTION_KEY`: 32 random bytes encoded as base64/base64url.
+- `TRX_WHATSAPP_OUTBOX_WORKER_SECRET`: high-entropy random shared secret.
+- Existing `WHATSAPP_ACCESS_TOKEN` (or `META_WHATSAPP_ACCESS_TOKEN`) and `WHATSAPP_PHONE_NUMBER_ID` (or `META_WHATSAPP_PHONE_NUMBER_ID`).
+- Existing `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` (or the currently supported secret alias).
+
+No secret values are stored in Git.
+
+### Remaining risks and validation status
+
+- No tests, Deno checks, SQL execution, production database writes, secret provisioning, Cron schedule, or Edge Function deployment were performed.
+- The source worker requires the outbox migration to be applied before it can run. The webhook refactor also requires the migration and required secrets before it can process messages successfully; do not deploy the webhook ahead of the migration.
+- Meta acceptance followed by a lost worker response or failed outbox completion can still cause a duplicate on lease retry. Exactly-once delivery is not guaranteed.
+- Outbound history persistence is best-effort; delivery state of record is the outbox row and provider message ID.
+- The worker has no Cron schedule yet. A separately approved scheduling step is required after validation.
+- Backend remains **not validated and not production-ready**.
