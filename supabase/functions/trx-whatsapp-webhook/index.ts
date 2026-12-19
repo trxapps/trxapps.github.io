@@ -83,9 +83,14 @@ Deno.serve(async req=>{const url=new URL(req.url),verify=Deno.env.get("WHATSAPP_
  try{
   for(const entry of payload?.entry??[])for(const change of entry?.changes??[])for(const message of change?.value?.messages??[]){
    let inboxId:string|null=null;
-   if(message?.id){const {data}=await db.from("trx_whatsapp_messages").select("id,status").eq("wamid",message.id).maybeSingle();if(data?.status==="processing")inboxId=data.id;}
-   try{const claimed=await handleMessage(db,message);if(inboxId&&claimed)await db.from("trx_whatsapp_messages").update({status:"processed",error_details:null,updated_at:new Date().toISOString()}).eq("id",inboxId).eq("status","processing");}
-   catch(error){if(inboxId)await db.from("trx_whatsapp_messages").update({status:"failed",error_details:{message:error instanceof Error?error.message:"unknown"},updated_at:new Date().toISOString()}).eq("id",inboxId).eq("status","processing");throw error;}
+   try{
+    const claimed=await handleMessage(db,message);
+    if(message?.id&&claimed){const {data}=await db.from("trx_whatsapp_messages").select("id").eq("wamid",message.id).eq("status","processing").maybeSingle();inboxId=data?.id??null;if(inboxId)await db.from("trx_whatsapp_messages").update({status:"processed",error_details:null,updated_at:new Date().toISOString()}).eq("id",inboxId).eq("status","processing");}
+   }catch(error){
+    if(message?.id){const {data}=await db.from("trx_whatsapp_messages").select("id").eq("wamid",message.id).eq("status","processing").maybeSingle();inboxId=data?.id??null;}
+    if(inboxId)await db.from("trx_whatsapp_messages").update({status:"failed",error_details:{message:error instanceof Error?error.message:"unknown"},updated_at:new Date().toISOString()}).eq("id",inboxId).eq("status","processing");
+    throw error;
+   }
   }
   return json({received:true});
  }catch(e){console.error("WhatsApp webhook processing failed",e instanceof Error?e.message:"unknown");return json({error:"WEBHOOK_PROCESSING_FAILED"},500);}
