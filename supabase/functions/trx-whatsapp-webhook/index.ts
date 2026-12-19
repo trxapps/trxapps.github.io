@@ -80,7 +80,7 @@ function idempotencyKey(message: any, suffix: string) {
   const source = typeof message?.id === "string" && message.id
     ? message.id
     : crypto.randomUUID();
-  const safe = source.replace(/[^A-Za-z0-9._:-]/g, "_").slice(0, 160);
+  const safe = source.replace(/[^A-Za-z0-9._:-]/g, "_").slice(0, 140);
   return "wa:" + safe + ":" + suffix;
 }
 
