@@ -461,6 +461,7 @@ begin
   if p_outbox_id is null
      or p_provider_message_id is null
      or length(p_provider_message_id) not between 1 and 255
+     or p_delivery_status is null
      or p_delivery_status not in ('sent', 'delivered', 'read') then
     raise exception using errcode = '22023', message = 'INVALID_OUTBOX_RECONCILIATION';
   end if;
