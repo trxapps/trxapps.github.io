@@ -194,8 +194,8 @@ Deno.serve(async (req) => {
   const workerId = crypto.randomUUID();
   const { data: rows, error: claimError } = await db.rpc("trx_whatsapp_outbox_claim", {
     p_worker_id: workerId,
-    p_limit: 10,
-    p_lease_seconds: 120,
+    p_limit: 5,
+    p_lease_seconds: 180,
   });
   if (claimError) {
     console.error("outbox claim failed", claimError.code);
@@ -226,7 +226,12 @@ Deno.serve(async (req) => {
         continue;
       }
       sent++;
-      await recordHistory(db, row, result.messageId, payload);
+      try {
+        await recordHistory(db, row, result.messageId, payload);
+      } catch (_historyError) {
+        // A history write failure must never turn an accepted send into a retry.
+        console.error("outbound history write threw", row.id);
+      }
     } catch (error) {
       failed++;
       console.error("outbox item failed", row.id, (error as Error)?.name ?? "Error");
