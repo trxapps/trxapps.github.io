@@ -269,8 +269,10 @@ export function BottomSheetContent() {
                 <button
                   type="button"
                   onClick={() => {
+                    if (paymentMethod !== m.id || !m.channels.includes(paymentChannel)) {
+                      setPaymentChannel(m.channels[0] || '');
+                    }
                     setPaymentMethod(m.id);
-                    setPaymentChannel(m.channels[0] || '');
                     setActiveBottomSheet('paymentOptions');
                   }}
                   className="w-full p-3.5 flex items-center justify-between gap-3 text-left active:bg-[#F2F2F7] cursor-pointer"
@@ -310,13 +312,6 @@ export function BottomSheetContent() {
           })}
         </div>
 
-        <button
-          type="button"
-          onClick={() => setActiveBottomSheet(null)}
-          className="w-full py-3.5 rounded-full bg-[#007AFF] text-white text-[15px] font-bold mt-1 shadow-[0_4px_14px_rgba(0,122,255,0.28)] active:scale-[0.99] transition-transform cursor-pointer"
-        >
-          Confirm Payment Method
-        </button>
       </>
     );
   }
