@@ -1,4 +1,4 @@
-project_id = "trxapps"
+project_id = "axednjikcambzbkxyqpp"
 
 [api]
 enabled = true
@@ -17,4 +17,16 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.trx-custom-auth]
+verify_jwt = false
+
+[functions.trx-whatsapp-webhook]
+verify_jwt = false
+
+[functions.trx-whatsapp-login-start]
+verify_jwt = false
+
+[functions.trx-whatsapp-login-exchange]
+verify_jwt = false
+
+[functions.trx-whatsapp-register-start]
 verify_jwt = false
