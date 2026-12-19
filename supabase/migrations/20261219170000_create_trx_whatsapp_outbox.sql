@@ -38,7 +38,7 @@ create table if not exists public.trx_whatsapp_outbox (
   constraint trx_whatsapp_outbox_payload_size_check
     check (octet_length(payload::text) <= 16384),
   constraint trx_whatsapp_outbox_status_check
-    check (status in ('pending', 'processing', 'sent', 'dead', 'cancelled')),
+    check (status in ('pending', 'processing', 'sent', 'dead', 'cancelled', 'uncertain')),
   constraint trx_whatsapp_outbox_attempts_check
     check (attempt_count >= 0 and max_attempts between 1 and 25),
   constraint trx_whatsapp_outbox_lease_check
@@ -63,6 +63,8 @@ create index if not exists trx_whatsapp_outbox_pending_due_idx
 create index if not exists trx_whatsapp_outbox_processing_lease_idx
   on public.trx_whatsapp_outbox (locked_until)
   where status = 'processing';
+
+alter table public.trx_whatsapp_messages add column if not exists processing_token uuid;
 
 alter table public.trx_whatsapp_outbox enable row level security;
 revoke all on table public.trx_whatsapp_outbox from public, anon, authenticated;
@@ -324,9 +326,14 @@ begin
   end if;
 
   update public.trx_whatsapp_outbox
-  set status = case when attempt_count >= max_attempts then 'dead' else 'pending' end,
+  -- An expired lease has an unknown delivery outcome. Never automatically resend:
+  -- a provider may have accepted the request before the worker disappeared.
+  update public.trx_whatsapp_outbox
+  set status = 'uncertain',
+      secret_payload_ciphertext = null,
       locked_by = null,
       locked_until = null,
+      last_error = jsonb_build_object('code', 'LEASE_EXPIRED_DELIVERY_UNKNOWN'),
       updated_at = now()
   where status = 'processing'
     and locked_until <= now();
@@ -419,6 +426,10 @@ begin
         when p_retryable and attempt_count < max_attempts then p_next_attempt_at
         else next_attempt_at
       end,
+      secret_payload_ciphertext = case
+        when p_retryable and attempt_count < max_attempts then secret_payload_ciphertext
+        else null
+      end,
       locked_by = null,
       locked_until = null,
       last_error = p_error,
@@ -431,6 +442,43 @@ begin
 end;
 $function$;
 
+-- Reconcile provider delivery callbacks using biz_opaque_callback_data.
+-- A callback proves Meta accepted the message even if worker finalization was lost.
+create or replace function public.trx_whatsapp_outbox_reconcile(
+  p_outbox_id uuid,
+  p_provider_message_id text,
+  p_delivery_status text
+)
+returns boolean
+language plpgsql
+security invoker
+set search_path = pg_catalog, public
+as $function$
+begin
+  if p_outbox_id is null
+     or p_provider_message_id is null
+     or length(p_provider_message_id) not between 1 and 255
+     or p_delivery_status not in ('sent', 'delivered', 'read') then
+    raise exception using errcode = '22023', message = 'INVALID_OUTBOX_RECONCILIATION';
+  end if;
+
+  update public.trx_whatsapp_outbox
+  set status = 'sent',
+      provider_message_id = p_provider_message_id,
+      sent_at = coalesce(sent_at, now()),
+      secret_payload_ciphertext = null,
+      locked_by = null,
+      locked_until = null,
+      last_error = null,
+      updated_at = now()
+  where id = p_outbox_id
+    and status in ('processing', 'uncertain', 'sent')
+    and (provider_message_id is null or provider_message_id = p_provider_message_id);
+
+  return found;
+end;
+$function$;
+
 -- All queue mutation/claim RPCs are private to the server-side service role.
 revoke all on function public.trx_whatsapp_outbox_enqueue(text, text, text, jsonb, text, integer) from public, anon, authenticated;
 revoke all on function public.trx_confirm_whatsapp_login(uuid, uuid, text, text, text, jsonb, text) from public, anon, authenticated;
@@ -438,6 +486,7 @@ revoke all on function public.trx_confirm_whatsapp_registration(uuid, text, text
 revoke all on function public.trx_whatsapp_outbox_claim(uuid, integer, integer) from public, anon, authenticated;
 revoke all on function public.trx_whatsapp_outbox_complete(uuid, uuid, text) from public, anon, authenticated;
 revoke all on function public.trx_whatsapp_outbox_fail(uuid, uuid, boolean, timestamptz, jsonb) from public, anon, authenticated;
+revoke all on function public.trx_whatsapp_outbox_reconcile(uuid, text, text) from public, anon, authenticated;
 
 grant execute on function public.trx_whatsapp_outbox_enqueue(text, text, text, jsonb, text, integer) to service_role;
 grant execute on function public.trx_confirm_whatsapp_login(uuid, uuid, text, text, text, jsonb, text) to service_role;
@@ -445,3 +494,4 @@ grant execute on function public.trx_confirm_whatsapp_registration(uuid, text, t
 grant execute on function public.trx_whatsapp_outbox_claim(uuid, integer, integer) to service_role;
 grant execute on function public.trx_whatsapp_outbox_complete(uuid, uuid, text) to service_role;
 grant execute on function public.trx_whatsapp_outbox_fail(uuid, uuid, boolean, timestamptz, jsonb) to service_role;
+grant execute on function public.trx_whatsapp_outbox_reconcile(uuid, text, text) to service_role;
