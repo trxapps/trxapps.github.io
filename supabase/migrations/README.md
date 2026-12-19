@@ -14,7 +14,7 @@ This document records the migration state observed during the read-only Phase 1 
 ## Important handling rules
 
 1. Do not replay the migration history listed below against the existing project.
-2. The remote migration history contains 45 entries, while this repository currently tracks only three SQL migration files. The repository is therefore **not a complete reconstruction** of the database's migration history.
+2. The remote migration history contains 49 entries, while this repository currently tracks only three SQL migration files. The repository is therefore **not a complete reconstruction** of the database's migration history.
 3. The three tracked SQL files are:
    - `20261215013038_finalize_trx_orders_rpc_and_customer_phone.sql`
    - `20261215014500_bind_custom_jwt_customer_to_orders.sql`
