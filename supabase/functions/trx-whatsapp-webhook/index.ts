@@ -118,7 +118,11 @@ async function enqueueText(db: any, message: any, suffix: string, to: string, bo
     db,
     message,
     suffix,
-    suffix.startsWith("order") ? "order.flow_prompt" : "auth.challenge_prompt",
+    suffix.startsWith("order")
+      ? "order.flow_prompt"
+      : suffix.includes("cancelled")
+      ? "auth.challenge_cancelled"
+      : "auth.challenge_prompt",
     to,
     textPayload(body),
   );
