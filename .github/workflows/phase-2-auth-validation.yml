@@ -28,7 +28,7 @@ jobs:
         with:
           deno-version: v2.x
       - name: Run offline WhatsApp outbox and webhook simulations
-        run: deno test --no-check --allow-read supabase/tests/trx-whatsapp-outbox-simulation.test.ts
+        run: deno test --allow-read supabase/tests/trx-whatsapp-outbox-simulation.test.ts
       - name: Type-check authentication Edge Functions
         run: |
           deno check --no-lock supabase/functions/trx-custom-auth/index.ts
