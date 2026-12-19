@@ -11,7 +11,7 @@ const sendText=(to:string,body:string)=>graph(to,{type:"text",text:{preview_url:
 const sendButtons=(to:string,body:string,yes:string,no:string)=>graph(to,{type:"interactive",interactive:{type:"button",body:{text:body},footer:{text:"TRXApps"},action:{buttons:[{type:"reply",reply:{id:yes,title:"Konfirmasi"}},{type:"reply",reply:{id:no,title:"Batal"}}]}}});
 const replyId=(m:any)=>m?.interactive?.button_reply?.id??m?.button?.payload??m?.interactive?.list_reply?.id??"";
 const site=()=> (Deno.env.get("APP_URL")??"https://trxapps.github.io").replace(/\/$/,"");
-async function handleMessage(db:any,m:any){
+async function handleMessage(db:any,m:any):Promise<boolean>{
  const from=digits(m.from),phone="+"+from,text=typeof m.text?.body==="string"?m.text.body.trim().toUpperCase():"",button=replyId(m),now=new Date().toISOString();
  if(!from)return;
  // Durable inbox: claim a new message once; allow a previously failed message to retry.
@@ -27,7 +27,7 @@ async function handleMessage(db:any,m:any){
   if(inboxId){
    const claimed=await db.from("trx_whatsapp_messages").update({status:"processing",error_details:null,updated_at:now}).eq("id",inboxId).in("status",["queued","failed"]).select("id").maybeSingle();
    if(claimed.error)throw Error("INBOUND_CLAIM_FAILED");
-   if(!claimed.data)return;
+   if(!claimed.data)return false;
   }
  }
  const loginReply=button==="TRX_AUTH_LOGIN_CONFIRM"||button==="TRX_AUTH_LOGIN_CANCEL";
@@ -71,6 +71,7 @@ async function handleMessage(db:any,m:any){
  // Preserve the existing order UUID -> WhatsApp Flow confirmation entry point.
  const orderId=text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)?.[0];
  if(orderId){const {data:order}=await db.from("trx_orders").select("id,customer_phone").eq("id",orderId).maybeSingle();if(order&&digits(order.customer_phone)===from){const flowId=Deno.env.get("META_WHATSAPP_CONFIRMATION_FLOW_ID")??"";if(!flowId){await sendText(from,"Konfirmasi pesanan belum tersedia saat ini.");return;}const sent=await graph(from,{type:"interactive",interactive:{type:"flow",header:{type:"text",text:"Konfirmasi pesanan"},body:{text:"Pesanan "+order.id+" siap dikonfirmasi."},footer:{text:"TRXApps"},action:{name:"flow",parameters:{flow_message_version:"3",flow_token:order.id,flow_id:flowId,flow_cta:"Konfirmasi",flow_action:"navigate",flow_action_payload:{screen:"WELCOME",data:{order_id:order.id}}}}}});if(!sent.response.ok)console.error("order Flow send failed",sent.result);return;}}
+ return true;
 }
 Deno.serve(async req=>{const url=new URL(req.url),verify=Deno.env.get("WHATSAPP_VERIFY_TOKEN")??"";
  if(req.method==="GET"){if(url.searchParams.get("hub.verify_token")===verify)return new Response(url.searchParams.get("hub.challenge")??"",{headers:{"Content-Type":"text/plain"}});return json({error:"WEBHOOK_VERIFICATION_FAILED"},403);}
@@ -83,7 +84,7 @@ Deno.serve(async req=>{const url=new URL(req.url),verify=Deno.env.get("WHATSAPP_
   for(const entry of payload?.entry??[])for(const change of entry?.changes??[])for(const message of change?.value?.messages??[]){
    let inboxId:string|null=null;
    if(message?.id){const {data}=await db.from("trx_whatsapp_messages").select("id,status").eq("wamid",message.id).maybeSingle();if(data?.status==="processing")inboxId=data.id;}
-   try{await handleMessage(db,message);if(inboxId)await db.from("trx_whatsapp_messages").update({status:"processed",error_details:null,updated_at:new Date().toISOString()}).eq("id",inboxId).eq("status","processing");}
+   try{const claimed=await handleMessage(db,message);if(inboxId&&claimed)await db.from("trx_whatsapp_messages").update({status:"processed",error_details:null,updated_at:new Date().toISOString()}).eq("id",inboxId).eq("status","processing");}
    catch(error){if(inboxId)await db.from("trx_whatsapp_messages").update({status:"failed",error_details:{message:error instanceof Error?error.message:"unknown"},updated_at:new Date().toISOString()}).eq("id",inboxId).eq("status","processing");throw error;}
   }
   return json({received:true});
