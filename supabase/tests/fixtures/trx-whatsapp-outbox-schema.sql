@@ -11,7 +11,8 @@ $roles$;
 alter role service_role bypassrls;
 
 create table public.trx_orders (
-  id uuid primary key default gen_random_uuid()
+  id uuid primary key default gen_random_uuid(),
+  customer_phone text not null
 );
 
 create table public.trx_customers (
