@@ -27,7 +27,7 @@ create table public.trx_customers (
   constraint trx_customers_email_nonempty check (email is null or length(trim(email)) > 0),
   constraint trx_customers_name_nonempty check (length(trim(name)) > 0),
   constraint trx_customers_password_hash_nonempty check (length(trim(password_hash)) > 0),
-  constraint trx_customers_phone_e164_check check (phone is null or phone ~ '^\\+[1-9][0-9]{7,14}$'),
+  constraint trx_customers_phone_e164_check check (phone is null or phone ~ '^\+[1-9][0-9]{7,14}$'),
   constraint trx_customers_phone_nonempty check (phone is null or length(trim(phone)) > 0)
 );
 create unique index trx_customers_email_lower_uidx on public.trx_customers (lower(email)) where email is not null;
