@@ -12,6 +12,7 @@ on:
       - "supabase/functions/trx-whatsapp-login-exchange/**"
       - "supabase/functions/trx-whatsapp-outbox-worker/**"
       - "supabase/migrations/**"
+      - "supabase/tests/**"
       - ".github/workflows/phase-2-auth-validation.yml"
       - "deno.json"
   workflow_dispatch:
