@@ -11,6 +11,7 @@ on:
       - "supabase/functions/trx-whatsapp-webhook/**"
       - "supabase/functions/trx-whatsapp-login-exchange/**"
       - ".github/workflows/phase-2-auth-validation.yml"
+      - "deno.json"
   workflow_dispatch:
 
 permissions:
