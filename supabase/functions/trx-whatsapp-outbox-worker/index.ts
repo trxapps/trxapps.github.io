@@ -79,23 +79,30 @@ async function send(row: OutboxRow, payload: Record<string, unknown>) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20_000);
   try {
-    const response = await fetch(
-      "https://graph.facebook.com/" + version + "/" + phoneId + "/messages",
-      {
-        method: "POST",
-        headers: {
-          Authorization: "Bearer " + token,
-          "Content-Type": "application/json",
+    let response: Response;
+    try {
+      response = await fetch(
+        "https://graph.facebook.com/" + version + "/" + phoneId + "/messages",
+        {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + token,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            messaging_product: "whatsapp",
+            to: row.to_phone.replace(/^\+/, ""),
+            biz_opaque_callback_data: row.id,
+            ...payload,
+          }),
+          signal: controller.signal,
         },
-        body: JSON.stringify({
-          messaging_product: "whatsapp",
-          to: row.to_phone.replace(/^\+/, ""),
-          biz_opaque_callback_data: row.id,
-          ...payload,
-        }),
-        signal: controller.signal,
-      },
-    );
+      );
+    } catch (cause) {
+      const error = new Error("WHATSAPP_GRAPH_OUTCOME_UNKNOWN", { cause });
+      Object.assign(error, { status: 0, outcomeUnknown: true });
+      throw error;
+    }
     const result = await response.json().catch(() => ({}));
     const messageId = result?.messages?.[0]?.id;
     if (!response.ok || typeof messageId !== "string" || !messageId) {
@@ -104,6 +111,7 @@ async function send(row: OutboxRow, payload: Record<string, unknown>) {
         status: response.status,
         retryAfterMs: retryAfter(response),
         providerCode: result?.error?.code ?? null,
+        outcomeUnknown: response.status === 408,
       });
       throw error;
     }
@@ -115,8 +123,7 @@ async function send(row: OutboxRow, payload: Record<string, unknown>) {
 
 function isRetryable(error: unknown): boolean {
   const status = Number((error as { status?: number })?.status ?? 0);
-  return status === 0 || status === 408 || status === 409 || status === 425 ||
-    status === 429 || status >= 500;
+  return status === 409 || status === 425 || status === 429 || status >= 500;
 }
 
 async function failItem(db: DbClient, row: OutboxRow, workerId: string, error: unknown) {
@@ -124,15 +131,16 @@ async function failItem(db: DbClient, row: OutboxRow, workerId: string, error: u
   const attempt = row.attempt_count;
   const retryMs = Number((error as { retryAfterMs?: number })?.retryAfterMs);
   const delay = Number.isFinite(retryMs) && retryMs >= 0
-    ? retryMs
+    ? Math.max(1_000, retryMs)
     : retryDelay(attempt);
   const nextAttempt = retryable
-    ? new Date(Date.now() + Math.min(delay, 24 * 60 * 60 * 1000)).toISOString()
+    ? new Date(Date.now() + Math.max(1_000, Math.min(delay, 24 * 60 * 60 * 1000))).toISOString()
     : null;
   const safeError = {
     code: (error as { providerCode?: number })?.providerCode ?? "OUTBOX_SEND_FAILED",
     status: Number((error as { status?: number })?.status ?? 0) || null,
     retryable,
+    outcome_unknown: (error as { outcomeUnknown?: boolean })?.outcomeUnknown === true,
   };
   const { data, error: rpcError } = await db.rpc("trx_whatsapp_outbox_fail", {
     p_outbox_id: row.id,
