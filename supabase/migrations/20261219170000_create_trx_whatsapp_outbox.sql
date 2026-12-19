@@ -419,16 +419,19 @@ begin
 
   update public.trx_whatsapp_outbox
   set status = case
+        when p_error->>'outcome_unknown' = 'true' then 'uncertain'
         when p_retryable and attempt_count < max_attempts then 'pending'
         else 'dead'
       end,
       next_attempt_at = case
-        when p_retryable and attempt_count < max_attempts then p_next_attempt_at
+        when p_retryable and attempt_count < max_attempts
+             and p_error->>'outcome_unknown' is distinct from 'true' then p_next_attempt_at
         else next_attempt_at
       end,
       secret_payload_ciphertext = case
-        when p_retryable and attempt_count < max_attempts then secret_payload_ciphertext
-        else null
+        when p_error->>'outcome_unknown' = 'true'
+             or not (p_retryable and attempt_count < max_attempts) then null
+        else secret_payload_ciphertext
       end,
       locked_by = null,
       locked_until = null,
