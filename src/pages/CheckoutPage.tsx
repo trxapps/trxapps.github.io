@@ -60,7 +60,7 @@ export function CheckoutPage() {
               className="py-2.5 first:pt-0 last:pb-0 flex items-center justify-between gap-3 text-[13px]"
             >
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="imgSquare w-11 rounded-xl bg-[#F2F2F7] shrink-0">
+                <div className="square-image w-11 rounded-xl bg-[#F2F2F7] shrink-0">
                   <ProductImage
                     src={item.image_link || item.image}
                     alt={item.title}

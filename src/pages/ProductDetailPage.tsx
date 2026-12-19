@@ -36,7 +36,7 @@ export function ProductDetailPage() {
   if (isLoadingProducts) {
     return (
       <div className="pb-8 space-y-5">
-        <div className="imgSquare w-full bg-white animate-pulse" />
+        <div className="square-image w-full bg-white animate-pulse" />
         <div className="px-4 space-y-4">
           <div className="h-8 w-2/3 rounded-xl bg-white animate-pulse" />
           <div className="h-24 w-full rounded-[22px] bg-white animate-pulse" />
@@ -111,7 +111,7 @@ export function ProductDetailPage() {
     <div className="pb-8 space-y-5">
       {/* Product Image Gallery (Flush Left/Right/Top) */}
       <div>
-        <div className="imgSquare relative w-full bg-white border-b border-black/[0.06]">
+        <div className="square-image relative w-full bg-white border-b border-black/[0.06]">
           <ProductImage
             src={activeImage}
             alt={info.title}
@@ -281,7 +281,7 @@ export function ProductDetailPage() {
                       : 'border-transparent bg-[#F2F2F7]'
                   }`}
                 >
-                  <div className="imgSquare w-14 rounded-xl bg-white">
+                  <div className="square-image w-14 rounded-xl bg-white">
                     <ProductImage
                       src={v.image_link}
                       alt={v.color}
@@ -401,7 +401,7 @@ export function ProductDetailPage() {
                   }
                   className="w-[126px] shrink-0 active:scale-[0.98] transition-transform cursor-pointer"
                 >
-                  <div className="imgSquare w-full rounded-[16px] bg-[#E5E5EA]/70 border border-black/[0.04] mb-1.5">
+                  <div className="square-image w-full rounded-[16px] bg-[#E5E5EA]/70 border border-black/[0.04] mb-1.5">
                     <ProductImage
                       src={rv?.image_link}
                       alt={rel.Product_Information.title}
