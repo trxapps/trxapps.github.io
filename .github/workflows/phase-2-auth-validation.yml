@@ -1,0 +1,33 @@
+name: Phase 2 Authentication Validation
+
+on:
+  push:
+    branches:
+      - "audit/phase-2-backend-auth"
+    paths:
+      - "supabase/functions/trx-custom-auth/**"
+      - "supabase/functions/trx-whatsapp-login-start/**"
+      - "supabase/functions/trx-whatsapp-register-start/**"
+      - "supabase/functions/trx-whatsapp-webhook/**"
+      - "supabase/functions/trx-whatsapp-login-exchange/**"
+      - ".github/workflows/phase-2-auth-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deno-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check authentication Edge Functions
+        run: |
+          deno check --no-lock supabase/functions/trx-custom-auth/index.ts
+          deno check --no-lock supabase/functions/trx-whatsapp-login-start/index.ts
+          deno check --no-lock supabase/functions/trx-whatsapp-register-start/index.ts
+          deno check --no-lock supabase/functions/trx-whatsapp-webhook/index.ts
+          deno check --no-lock supabase/functions/trx-whatsapp-login-exchange/index.ts
