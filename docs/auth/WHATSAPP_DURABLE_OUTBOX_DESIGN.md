@@ -92,7 +92,7 @@ The following changes must enqueue in the **same database transaction** as their
 
 Worker invocation:
 1. Authenticate invocation using a dedicated server-side secret or an internal service-role-only invocation path. Never expose the worker endpoint to the browser.
-2. Claim a bounded batch (recommended initial batch: 10) with one SQL RPC using `FOR UPDATE SKIP LOCKED`.
+2. Claim a bounded batch (worker implementation: 5 messages per invocation) with one SQL RPC using `FOR UPDATE SKIP LOCKED` with a 180-second lease.
 3. Claim operation sets `status='processing'`, `locked_by`, `locked_until`, increments `attempt_count`, and returns the claimed payload.
 4. Send each item to Meta Graph API with a bounded request timeout.
 5. On accepted response, mark `sent`, store Meta message ID, set `sent_at`, clear lease/error, and erase encrypted secret payload.
