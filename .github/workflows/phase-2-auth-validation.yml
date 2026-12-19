@@ -38,3 +38,33 @@ jobs:
           deno check --no-lock supabase/functions/trx-whatsapp-webhook/index.ts
           deno check --no-lock supabase/functions/trx-whatsapp-login-exchange/index.ts
           deno check --no-lock supabase/functions/trx-whatsapp-outbox-worker/index.ts
+
+  postgres-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: trx_validation
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d trx_validation"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/trx_validation
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+      - name: Create disposable baseline schema
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/fixtures/trx-whatsapp-outbox-schema.sql
+      - name: Apply outbox migration to disposable PostgreSQL
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20261219170000_create_trx_whatsapp_outbox.sql
+      - name: Execute SQL and RPC integration tests
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/tests/trx-whatsapp-outbox-postgres.test.sql
