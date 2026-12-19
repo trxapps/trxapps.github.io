@@ -1,6 +1,7 @@
 import {
   Banknote,
   Check,
+  ChevronLeft,
   Heart,
   Landmark,
   QrCode,
@@ -29,6 +30,8 @@ export function BottomSheetContent() {
     selectedProduct,
     paymentMethod,
     setPaymentMethod,
+    paymentChannel,
+    setPaymentChannel,
     savedProducts,
     openProductDetail,
     toggleWishlist,
@@ -265,7 +268,11 @@ export function BottomSheetContent() {
               >
                 <button
                   type="button"
-                  onClick={() => setPaymentMethod(m.id)}
+                  onClick={() => {
+                    setPaymentMethod(m.id);
+                    setPaymentChannel(m.channels[0] || '');
+                    setActiveBottomSheet('paymentOptions');
+                  }}
                   className="w-full p-3.5 flex items-center justify-between gap-3 text-left active:bg-[#F2F2F7] cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0">
@@ -298,7 +305,6 @@ export function BottomSheetContent() {
                   </div>
                 </button>
 
-
               </div>
             );
           })}
@@ -311,6 +317,76 @@ export function BottomSheetContent() {
         >
           Confirm Payment Method
         </button>
+      </>
+    );
+  }
+
+  if (activeBottomSheet === 'paymentOptions') {
+    const activeMethod = PAYMENT_METHODS.find((method) => method.id === paymentMethod) || PAYMENT_METHODS[0];
+
+    return (
+      <>
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => setActiveBottomSheet('paymentMethods')}
+              className="w-8 h-8 rounded-full bg-[#E5E5EA] flex items-center justify-center cursor-pointer shrink-0"
+              aria-label="Back to payment methods"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <div className="min-w-0">
+              <h3 className="text-[18px] font-bold text-[#1C1C1E] truncate">
+                {activeMethod.title}
+              </h3>
+              <p className="text-[12px] text-[#8E8E93]">
+                Choose a payment option
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => setActiveBottomSheet(null)}
+            className="w-8 h-8 rounded-full bg-[#E5E5EA] flex items-center justify-center cursor-pointer shrink-0"
+            aria-label="Close"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="space-y-2.5">
+          {activeMethod.channels.map((option) => {
+            const selected = paymentChannel === option;
+            return (
+              <button
+                key={option}
+                type="button"
+                onClick={() => {
+                  setPaymentChannel(option);
+                  setActiveBottomSheet(null);
+                }}
+                className={`w-full bg-white rounded-2xl p-3.5 border flex items-center justify-between gap-3 text-left transition-all ${
+                  selected
+                    ? 'border-[#007AFF] ring-1 ring-[#007AFF]/20'
+                    : 'border-black/[0.05]'
+                }`}
+              >
+                <span className="text-[14px] font-semibold text-[#1C1C1E]">
+                  {option}
+                </span>
+                <span
+                  className={`w-6 h-6 rounded-full flex items-center justify-center border shrink-0 ${
+                    selected
+                      ? 'bg-[#007AFF] border-[#007AFF] text-white'
+                      : 'border-[#C7C7CC]'
+                  }`}
+                >
+                  {selected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </>
     );
   }
