@@ -140,3 +140,30 @@ These tests require an isolated staging/test Supabase project and WhatsApp test 
 - Registration confirmation can commit before its success notification is delivered. A durable outbound outbox is required to retry that notification independently of the inbound Meta webhook.
 - Stale-message reclaim after five minutes may repeat side effects from an invocation that was merely slow rather than dead. This is an at-least-once recovery tradeoff; the current schema does not provide a lease owner/fencing token or durable per-action idempotency keys.
 - No tests, Deno checks, migrations, deployments, WhatsApp sends, or production database writes were performed as part of this source remediation.
+
+
+## Durable outbox source implementation — 2026-12-19
+
+### Added on `audit/phase-2-backend-auth`
+
+- Added `supabase/migrations/20261219170000_create_trx_whatsapp_outbox.sql`.
+- Added `public.trx_whatsapp_outbox` with idempotency, bounded attempts, retry timestamps, lease ownership, dead-letter state, provider message ID, and encrypted secret-payload storage.
+- Added service-role-only RPCs:
+  - `trx_whatsapp_outbox_enqueue`
+  - `trx_whatsapp_outbox_claim`
+  - `trx_whatsapp_outbox_complete`
+  - `trx_whatsapp_outbox_fail`
+  - `trx_confirm_whatsapp_login` (atomically confirms the login session and enqueues the encrypted login-link payload)
+- Replaced the source definition of `trx_confirm_whatsapp_registration` so customer creation, session confirmation, and success-notification enqueue share one transaction.
+- Enabled RLS and revoked direct access from `PUBLIC`, `anon`, and `authenticated`; table and RPC privileges are granted to `service_role` only.
+
+### Important integration hold
+
+The existing webhook has **not yet** been refactored to call the new login RPC or to stop sending registration/login notifications directly. Therefore this migration must **not** be applied or deployed yet: doing so without the next webhook/worker source phase could result in duplicate registration messages and login messages that are queued but never dispatched. The next source phase must add the worker and route all outbound sends through the outbox before any database application is considered.
+
+### Validation and production status
+
+- SQL migration and RPC source were committed only to this branch.
+- No SQL was executed against Supabase; no production schema, data, secrets, or Cron jobs were changed.
+- No Edge Function was deployed and no WhatsApp message was sent.
+- No tests or Deno checks were run manually. This source is not validated and is not production-ready.
