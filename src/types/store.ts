@@ -139,6 +139,7 @@ export type BottomSheetType =
   | 'notifications'
   | 'productSpecs'
   | 'paymentMethods'
+  | 'paymentOptions'
   | 'savedItems'
   | 'vouchers'
   | 'editAddress'
@@ -160,6 +161,7 @@ export interface PaymentMethodOption {
   id: PaymentMethodId;
   title: string;
   subtitle: string;
+  channels: string[];
   icon: 'cash' | 'online_banking' | 'ewallet' | 'qr';
 }
 
