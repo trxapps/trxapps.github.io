@@ -29,8 +29,6 @@ export function BottomSheetContent() {
     selectedProduct,
     paymentMethod,
     setPaymentMethod,
-    paymentChannel,
-    setPaymentChannel,
     savedProducts,
     openProductDetail,
     toggleWishlist,
@@ -267,12 +265,7 @@ export function BottomSheetContent() {
               >
                 <button
                   type="button"
-                  onClick={() => {
-                    setPaymentMethod(m.id);
-                    if (!m.channels.includes(paymentChannel)) {
-                      setPaymentChannel(m.channels[0] || '');
-                    }
-                  }}
+                  onClick={() => setPaymentMethod(m.id)}
                   className="w-full p-3.5 flex items-center justify-between gap-3 text-left active:bg-[#F2F2F7] cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0">
@@ -305,27 +298,7 @@ export function BottomSheetContent() {
                   </div>
                 </button>
 
-                {selected && m.channels.length > 0 && (
-                  <div className="px-3.5 pb-3 pt-1 flex flex-wrap gap-1.5 border-t border-[#E5E5EA]/60">
-                    {m.channels.map((ch) => {
-                      const activeCh = paymentChannel === ch;
-                      return (
-                        <button
-                          key={ch}
-                          type="button"
-                          onClick={() => setPaymentChannel(ch)}
-                          className={`px-3 py-1.5 rounded-full text-[12px] font-semibold transition-colors cursor-pointer ${
-                            activeCh
-                              ? 'bg-[#007AFF]/12 text-[#007AFF] border border-[#007AFF]/30'
-                              : 'bg-[#F2F2F7] text-[#3A3A3C] border border-transparent'
-                          }`}
-                        >
-                          {ch}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+
               </div>
             );
           })}
