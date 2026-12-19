@@ -111,7 +111,7 @@ async function send(row: OutboxRow, payload: Record<string, unknown>) {
         status: response.status,
         retryAfterMs: retryAfter(response),
         providerCode: result?.error?.code ?? null,
-        outcomeUnknown: response.status === 408,
+        outcomeUnknown: response.status === 408 || response.status >= 500,
       });
       throw error;
     }
@@ -123,7 +123,7 @@ async function send(row: OutboxRow, payload: Record<string, unknown>) {
 
 function isRetryable(error: unknown): boolean {
   const status = Number((error as { status?: number })?.status ?? 0);
-  return status === 409 || status === 425 || status === 429 || status >= 500;
+  return status === 409 || status === 425 || status === 429;
 }
 
 async function failItem(db: DbClient, row: OutboxRow, workerId: string, error: unknown) {
