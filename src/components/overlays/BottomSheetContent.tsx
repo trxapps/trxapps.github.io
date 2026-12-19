@@ -387,7 +387,7 @@ export function BottomSheetContent() {
                       setActiveBottomSheet(null);
                       openProductDetail(gid);
                     }}
-                    className="imgSquare w-14 rounded-xl bg-[#F2F2F7] shrink-0 cursor-pointer"
+                    className="square-image w-14 rounded-xl bg-[#F2F2F7] shrink-0 cursor-pointer"
                   >
                     <ProductImage
                       src={v?.image_link}
