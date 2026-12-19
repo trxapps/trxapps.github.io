@@ -325,7 +325,6 @@ begin
     raise exception using errcode = '22023', message = 'INVALID_OUTBOX_CLAIM';
   end if;
 
-  update public.trx_whatsapp_outbox
   -- An expired lease has an unknown delivery outcome. Never automatically resend:
   -- a provider may have accepted the request before the worker disappeared.
   update public.trx_whatsapp_outbox
