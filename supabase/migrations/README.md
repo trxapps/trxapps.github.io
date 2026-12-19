@@ -14,14 +14,14 @@ This document records the migration state observed during the read-only Phase 1 
 ## Important handling rules
 
 1. Do not replay the migration history listed below against the existing project.
-2. The remote migration history contains 49 entries, while this repository currently tracks only three SQL migration files. The repository is therefore **not a complete reconstruction** of the database's migration history.
-3. The three tracked SQL files are:
+2. The remote migration history contained 49 entries at the baseline audit. At that time, the repository tracked only three SQL migration files. Subsequent Phase 2 work has added source-only migrations; the repository remains **not a complete reconstruction** of the database's migration history.
+3. The three files present at the original Phase 1 baseline were:
    - `20261215013038_finalize_trx_orders_rpc_and_customer_phone.sql`
    - `20261215014500_bind_custom_jwt_customer_to_orders.sql`
    - `20261215015000_secure_trx_custom_jwt_signing_key.sql`
 4. Earlier migrations and the WhatsApp session-table migrations are present in remote migration history but their corresponding SQL source files were not present in the checked repository migration directory at audit time.
 5. Do not create synthetic historical SQL migrations from migration names alone. Recover original migration SQL from authoritative source control or a verified backup before attempting a full local history reconstruction.
-6. Any new schema change must be introduced as a new, separately reviewed migration after the Phase 2 database design is finalized. No schema change is authorized by this baseline document.
+6. New schema changes must be introduced as new, separately reviewed migrations. Source presence is not authorization to apply them to any database.
 
 ## Remote migration history observed
 
@@ -97,3 +97,13 @@ This baseline records source provenance and migration-history drift only. It doe
 - alter tables, indexes, policies, functions, or data;
 - claim that repository migration history is fully reproducible;
 - approve the authentication remediation planned for Phase 2.
+
+
+## Source-only migrations added after the baseline
+
+These migration files were added to `audit/phase-2-backend-auth` after the read-only baseline. They are **not applied** to the Supabase project:
+
+- `20261219160000_phase_2_whatsapp_auth_remediation.sql`
+- `20261219170000_create_trx_whatsapp_outbox.sql`
+
+Do not replay historical migrations to reconstruct the production schema. The Phase 2 and outbox migrations require separate review and isolated validation before any production approval.
