@@ -1,35 +1,37 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 
-const START_URL = 'https://axednjikcambzbkxyqpp.supabase.co/functions/v1/trx-whatsapp-register-start';
+const PENDING_PHONE_KEY = 'trx_register_pending_phone';
 
 export function RegisterPage() {
-  const [phone, setPhone] = useState('');
-  const [whatsappUrl, setWhatsappUrl] = useState('');
+  const [phone, setPhone] = useState(() => localStorage.getItem(PENDING_PHONE_KEY) ?? '');
+  const [sentPhone, setSentPhone] = useState(() => localStorage.getItem(PENDING_PHONE_KEY) ?? '');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const { startWhatsAppRegistration } = useAuth();
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
-    setWhatsappUrl('');
+    setSentPhone('');
     setLoading(true);
     try {
-      const response = await fetch(START_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone })
-      });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(body.error ?? 'REGISTRATION_FAILED');
-      if (!body.whatsapp_url) throw new Error('WHATSAPP_NUMBER_NOT_CONFIGURED');
-      setWhatsappUrl(body.whatsapp_url);
-      window.open(body.whatsapp_url, '_blank', 'noopener,noreferrer');
+      const result = await startWhatsAppRegistration(phone);
+      localStorage.setItem(PENDING_PHONE_KEY, result.phone);
+      setPhone(result.phone);
+      setSentPhone(result.phone);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'REGISTRATION_FAILED');
     } finally {
       setLoading(false);
     }
+  }
+
+  function updatePhone(value: string) {
+    setPhone(value);
+    setSentPhone('');
+    localStorage.removeItem(PENDING_PHONE_KEY);
   }
 
   return <div className="min-h-full px-5 py-10 flex flex-col justify-center">
@@ -42,12 +44,12 @@ export function RegisterPage() {
       <form onSubmit={submit} className="space-y-4">
         <label className="block text-sm font-medium text-[#3A3A3C]">
           Phone number
-          <input required type="tel" autoComplete="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="+60128894412" className="mt-1 w-full rounded-xl border border-[#D1D1D6] bg-white px-4 py-3 outline-none focus:border-[#007AFF]" />
+          <input required type="tel" autoComplete="tel" value={phone} onChange={e => updatePhone(e.target.value)} placeholder="+60128894412" className="mt-1 w-full rounded-xl border border-[#D1D1D6] bg-white px-4 py-3 outline-none focus:border-[#007AFF]" />
         </label>
         {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-        {whatsappUrl && <p className="rounded-xl bg-[#E8F7EE] p-4 text-sm text-[#1C1C1E]">WhatsApp dibuka. Kirim pesan REGISTER untuk melanjutkan.</p>}
+        {sentPhone && <p role="status" className="rounded-xl bg-[#E8F7EE] p-4 text-sm text-[#1C1C1E]">WhatsApp Flow telah dikirim ke {sentPhone}. Buka WhatsApp pada nomor tersebut dan selesaikan formulir. Status ini hanya mencatat pengiriman pesan, bukan konfirmasi bahwa registrasi telah selesai.</p>}
         <button disabled={loading} className="w-full rounded-full bg-[#25D366] py-3.5 text-white font-semibold disabled:opacity-50">
-          {loading ? 'Preparing WhatsApp…' : 'Continue with WhatsApp'}
+          {loading ? 'Sending WhatsApp Flow…' : 'Continue with WhatsApp'}
         </button>
       </form>
       <p className="text-center text-sm text-[#8E8E93]">Already registered? <Link className="text-[#007AFF] font-semibold" to="/login">Sign in</Link></p>

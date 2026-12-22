@@ -1,9 +1,10 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
 import type { CartItem, Order } from '../types/store';
+import { supabase } from '../lib/supabase';
 
 const AUTH_URL = 'https://axednjikcambzbkxyqpp.supabase.co/functions/v1/trx-custom-auth';
 function normalizePhone(value: string) {
-  const digits = value.replace(/\D/g, '');
+  const digits = value.replace(/\\D/g, '');
   if (value.trim().startsWith('+')) return '+' + digits;
   if (digits.startsWith('60')) return '+' + digits;
   if (digits.startsWith('0')) return '+60' + digits.slice(1);
@@ -86,13 +87,17 @@ function mapOrder(row: ApiOrder): Order {
     ]
   };
 }
+interface WhatsAppRegistrationResult {
+  phone: string;
+  messageId: string;
+}
 interface AuthContextValue {
   token: string | null;
   customer: CustomerProfile | null;
   orders: Order[];
   loading: boolean;
   login: (phone: string, password: string) => Promise<void>;
-  register: (name: string, phone: string, password: string, email?: string) => Promise<string | null>;
+  startWhatsAppRegistration: (phone: string) => Promise<WhatsAppRegistrationResult>;
   logout: () => void;
   refreshOrders: () => Promise<Order[]>;
 }
@@ -138,23 +143,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const response = await fetch(`${AUTH_URL}/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: phone.replace(/[\s()-]/g, ''), password })
+        body: JSON.stringify({ phone: phone.replace(/[\\s()-]/g, ''), password })
       });
       await acceptSession(await parseResponse(response));
     } finally { setLoading(false); }
   }, [acceptSession]);
 
-  const register = useCallback(async (name: string, phone: string, password: string, email?: string) => {
+  const startWhatsAppRegistration = useCallback(async (phone: string): Promise<WhatsAppRegistrationResult> => {
+    const normalizedPhone = normalizePhone(phone);
+    if (!/^\\+[1-9][0-9]{7,14}$/.test(normalizedPhone)) {
+      throw new Error('INVALID_PHONE');
+    }
+
     setLoading(true);
     try {
-      const response = await fetch('https://axednjikcambzbkxyqpp.supabase.co/functions/v1/trx-whatsapp-register-start', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, phone: normalizePhone(phone), password, email })
+      const { data, error } = await supabase.functions.invoke<{
+        success: boolean;
+        status: string;
+        message_id: string;
+      }>('trx-whatsapp-register-start', {
+        body: { phone: normalizedPhone }
       });
-      const body = await parseResponse(response);
-      return typeof body.whatsapp_url === 'string' ? body.whatsapp_url : null;
-    } finally { setLoading(false); }
+      if (error) throw new Error(error.message || 'WHATSAPP_SEND_FAILED');
+      if (!data?.success || data.status !== 'sent' || !data.message_id) {
+        throw new Error('WHATSAPP_SEND_FAILED');
+      }
+      return { phone: normalizedPhone, messageId: data.message_id };
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   const logout = useCallback(() => {
@@ -165,7 +182,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setOrders([]);
   }, []);
 
-  return <AuthContext.Provider value={{ token, customer, orders, loading, login, register, logout, refreshOrders }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ token, customer, orders, loading, login, startWhatsAppRegistration, logout, refreshOrders }}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {

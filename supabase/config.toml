@@ -21,3 +21,6 @@ verify_jwt = false
 
 [functions.trx-whatsapp-register-flow]
 verify_jwt = false
+
+[functions.trx-whatsapp-register-start]
+verify_jwt = false
