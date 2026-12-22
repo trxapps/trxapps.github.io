@@ -29,11 +29,11 @@ export function ProductCard({
       className="mb-[16px] flex flex-col justify-between active:scale-[0.98] transition-transform cursor-pointer"
     >
       <div className="min-w-0">
-        <div className="imgSquare relative w-full rounded-[20px] bg-[#E5E5EA]/70 border border-black/[0.04] mb-2">
+        <div className="squareImage relative w-full rounded-[20px] bg-white border border-black/[0.04] mb-2">
           <ProductImage
             src={v?.image_link}
             alt={product.Product_Information.title}
-            className="w-full h-full object-cover object-center"
+            className="w-full h-full object-contain object-center"
           />
 
           {v?.sale_price !== null && v?.sale_price !== undefined && (

@@ -1,6 +1,7 @@
 import { Info, Search, SlidersHorizontal, X } from 'lucide-react';
 import { ProductCard } from '../components/common/ProductCard';
 import { useStore } from '../context/StoreContext';
+import { formatDisplayLabel } from '../utils/productMapper';
 
 export function ShopPage() {
   const {
@@ -20,6 +21,7 @@ export function ShopPage() {
     activeTooltip,
     setActiveTooltip,
     isLoadingProducts,
+    isLoadingShopProducts,
     wishlist,
     openProductDetail,
     toggleWishlist
@@ -76,7 +78,7 @@ export function ShopPage() {
                   : 'bg-white text-[#3A3A3C] border border-black/[0.05]'
               }`}
             >
-              {cat}
+              {formatDisplayLabel(cat)}
             </button>
           );
         })}
@@ -101,7 +103,7 @@ export function ShopPage() {
               onClick={() => setSelectedBrand('All')}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#007AFF]/12 text-[#007AFF] text-[11px] font-semibold cursor-pointer"
             >
-              <span>Brand: {selectedBrand}</span>
+              <span>Brand: {formatDisplayLabel(selectedBrand)}</span>
               <X className="w-3 h-3" />
             </button>
           )}
@@ -140,7 +142,7 @@ export function ShopPage() {
       </div>
 
       {/* Product 2-Column Grid */}
-      {isLoadingProducts ? (
+      {isLoadingProducts || isLoadingShopProducts ? (
         <div className="grid grid-cols-2 gap-x-3 gap-y-0">
           {[1, 2, 3, 4].map((n) => (
             <div

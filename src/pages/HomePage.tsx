@@ -13,6 +13,7 @@ import {
 import { ProductCard } from '../components/common/ProductCard';
 import { PriceText, ProductImage } from '../components/common/StorePrimitives';
 import { useStore } from '../context/StoreContext';
+import { formatDisplayLabel } from '../utils/productMapper';
 
 export function HomePage() {
   const {
@@ -74,7 +75,7 @@ export function HomePage() {
         </h3>
         <p className="text-[13px] text-[#8E8E93]">{fetchError}</p>
         <button
-          onClick={fetchProductsFromAPI}
+          onClick={() => void fetchProductsFromAPI()}
           className="px-5 py-2.5 rounded-full bg-[#007AFF] text-white text-[14px] font-semibold active:scale-95 transition-transform cursor-pointer"
         >
           Reload API
@@ -129,7 +130,7 @@ export function HomePage() {
             <div className="flex-1 min-w-0 space-y-1.5">
               <span className="inline-flex items-center gap-1 text-[11px] font-semibold tracking-wide text-white/90">
                 <Sparkles className="w-3 h-3 text-[#FFD60A]" />{' '}
-                {heroProduct.Product_Information.brand}
+                {formatDisplayLabel(heroProduct.Product_Information.brand)}
               </span>
               <h2 className="text-[20px] font-bold leading-tight tracking-tight line-clamp-2 text-balance">
                 {heroProduct.Product_Information.title}
@@ -151,11 +152,11 @@ export function HomePage() {
                 </span>
               </div>
             </div>
-            <div className="imgSquare w-24 rounded-2xl bg-white/10 backdrop-blur-md p-2 shrink-0 border border-white/15">
+            <div className="squareImage w-24 rounded-2xl bg-white shrink-0 border border-white/15">
               <ProductImage
                 src={heroProduct.Variants[0]?.image_link}
                 alt={heroProduct.Product_Information.title}
-                className="w-full h-full object-cover object-center rounded-xl"
+                className="w-full h-full object-contain object-center rounded-xl"
               />
             </div>
           </div>
@@ -242,7 +243,7 @@ export function HomePage() {
               }}
               className="px-4 py-2 min-h-[38px] rounded-full bg-white text-[#1C1C1E] text-[13px] font-semibold whitespace-nowrap shrink-0 shadow-[0_1px_3px_rgba(0,0,0,0.04)] border border-black/[0.04] active:bg-[#E5E5EA] cursor-pointer"
             >
-              {cat}
+              {formatDisplayLabel(cat)}
             </button>
           ))}
         </div>
@@ -286,11 +287,11 @@ export function HomePage() {
                   }
                   className="min-w-[220px] flex items-center gap-3 active:scale-[0.98] transition-transform cursor-pointer"
                 >
-                  <div className="imgSquare w-16 rounded-2xl bg-[#E5E5EA]/70 border border-black/[0.04] shrink-0">
+                  <div className="squareImage w-16 rounded-2xl bg-white border border-black/[0.04] shrink-0">
                     <ProductImage
                       src={v.image_link}
                       alt={prod.Product_Information.title}
-                      className="w-full h-full object-cover object-center"
+                      className="w-full h-full object-contain object-center"
                     />
                   </div>
                   <div className="min-w-0">
@@ -343,11 +344,11 @@ export function HomePage() {
                   }
                   className="w-[116px] shrink-0 active:scale-[0.98] transition-transform cursor-pointer"
                 >
-                  <div className="imgSquare w-full rounded-[16px] bg-[#E5E5EA]/70 border border-black/[0.04] mb-1.5">
+                  <div className="squareImage w-full rounded-[16px] bg-white border border-black/[0.04] mb-1.5">
                     <ProductImage
                       src={v?.image_link}
                       alt={prod.Product_Information.title}
-                      className="w-full h-full object-cover object-center"
+                      className="w-full h-full object-contain object-center"
                     />
                   </div>
                   <div className="px-0.5 space-y-0.5">

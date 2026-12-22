@@ -12,6 +12,7 @@ import {
 import { AVAILABLE_VOUCHERS, PAYMENT_METHODS } from '../../constants/storeData';
 import { useStore } from '../../context/StoreContext';
 import { SortOption } from '../../types/store';
+import { formatDisplayLabel } from '../../utils/productMapper';
 import { PriceText, ProductImage } from '../common/StorePrimitives';
 
 export function BottomSheetContent() {
@@ -28,6 +29,7 @@ export function BottomSheetContent() {
     notifications,
     setNotifications,
     selectedProduct,
+    activeVariant,
     paymentMethod,
     setPaymentMethod,
     paymentChannel,
@@ -122,7 +124,7 @@ export function BottomSheetContent() {
                     : 'bg-white text-[#1C1C1E]'
                 }`}
               >
-                {b}
+                {formatDisplayLabel(b)}
               </button>
             ))}
           </div>
@@ -198,15 +200,25 @@ export function BottomSheetContent() {
           <div className="p-3.5 flex justify-between gap-2">
             <span className="text-[#8E8E93]">Brand</span>
             <span className="font-semibold text-[#1C1C1E]">
-              {selectedProduct.Product_Information.brand}
+              {formatDisplayLabel(selectedProduct.Product_Information.brand)}
             </span>
           </div>
           <div className="p-3.5 flex justify-between gap-2">
             <span className="text-[#8E8E93]">Product Type</span>
             <span className="font-semibold text-[#1C1C1E] text-right">
-              {selectedProduct.Product_Information.product_type}
+              {formatDisplayLabel(
+                selectedProduct.Product_Information.product_type
+              )}
             </span>
           </div>
+          {selectedProduct.Product_Information.google_product_category && (
+            <div className="p-3.5 flex justify-between gap-2">
+              <span className="text-[#8E8E93] shrink-0">Category</span>
+              <span className="font-semibold text-[#1C1C1E] text-right">
+                {selectedProduct.Product_Information.google_product_category}
+              </span>
+            </div>
+          )}
           <div className="p-3.5 flex justify-between gap-2">
             <span className="text-[#8E8E93]">Availability</span>
             <span className="font-semibold text-[#34C759]">
@@ -216,7 +228,14 @@ export function BottomSheetContent() {
           <div className="p-3.5 flex justify-between gap-2">
             <span className="text-[#8E8E93]">Stock Qty</span>
             <span className="font-semibold text-[#1C1C1E] tabular-nums">
-              {selectedProduct.Product_Status.quantity_to_sell_on_facebook} units
+              {(() => {
+                const qty =
+                  activeVariant?.quantity_to_sell_on_facebook ??
+                  selectedProduct.Product_Status.quantity_to_sell_on_facebook;
+                return qty !== null && qty !== undefined
+                  ? `${qty} units`
+                  : 'Not specified';
+              })()}
             </span>
           </div>
         </div>
@@ -431,12 +450,12 @@ export function BottomSheetContent() {
                       setActiveBottomSheet(null);
                       openProductDetail(gid);
                     }}
-                    className="imgSquare w-14 rounded-xl bg-[#F2F2F7] shrink-0 cursor-pointer"
+                    className="squareImage w-14 rounded-xl bg-white border border-black/[0.04] shrink-0 cursor-pointer"
                   >
                     <ProductImage
                       src={v?.image_link}
                       alt={prod.Product_Information.title}
-                      className="w-full h-full object-cover object-center"
+                      className="w-full h-full object-contain object-center"
                     />
                   </button>
                   <button

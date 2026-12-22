@@ -5,6 +5,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState
 } from 'react';
 import { matchPath, useLocation, useNavigate } from 'react-router-dom';
@@ -25,6 +26,7 @@ import {
   NotificationItem,
   Order,
   PaymentMethodId,
+  ProductQueryParams,
   ProductVariant,
   RawProductItem,
   ShellMode,
@@ -34,6 +36,7 @@ import {
   ToastData
 } from '../types/store';
 import {
+  buildProductsApiUrl,
   extractShortCategory,
   loadStoredJson,
   mapRawProductsToSchema
@@ -43,8 +46,14 @@ interface StoreContextValue {
   // Catalog
   mappedProducts: MappedProduct[];
   isLoadingProducts: boolean;
+  isLoadingShopProducts: boolean;
+  isLoadingProductDetail: boolean;
   fetchError: string | null;
-  fetchProductsFromAPI: () => Promise<void>;
+  fetchProductsFromAPI: (params?: ProductQueryParams) => Promise<MappedProduct[]>;
+  fetchProductByGroupId: (
+    itemGroupId: string,
+    extraParams?: Omit<ProductQueryParams, 'item_group_id'>
+  ) => Promise<MappedProduct | null>;
 
   // Navigation & Shell
   shellMode: ShellMode;
@@ -167,16 +176,28 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [mappedProducts, setMappedProducts] = useState<MappedProduct[]>([]);
   const [isLoadingProducts, setIsLoadingProducts] = useState<boolean>(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const [shopQueryProducts, setShopQueryProducts] = useState<MappedProduct[] | null>(null);
+  const [isLoadingShopProducts, setIsLoadingShopProducts] = useState<boolean>(false);
+  const [fetchedProductDetail, setFetchedProductDetail] = useState<MappedProduct | null>(null);
+  const [isLoadingProductDetail, setIsLoadingProductDetail] = useState<boolean>(false);
 
-  const fetchProductsFromAPI = useCallback(async () => {
-    setIsLoadingProducts(true);
-    setFetchError(null);
-    try {
-      const response = await fetch(PRODUCTS_API_URL, {
+  const catalogRequestIdRef = useRef(0);
+  const shopRequestIdRef = useRef(0);
+  const detailRequestIdRef = useRef(0);
+  const lastAttemptedDetailIdRef = useRef<string | null>(null);
+
+  const requestProductsFromAPI = useCallback(
+    async (
+      params?: ProductQueryParams,
+      signal?: AbortSignal
+    ): Promise<MappedProduct[]> => {
+      const url = buildProductsApiUrl(PRODUCTS_API_URL, params);
+      const response = await fetch(url, {
         method: 'GET',
         headers: {
           Accept: 'application/json'
-        }
+        },
+        signal
       });
 
       if (!response.ok) {
@@ -190,23 +211,100 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ? json.data
         : Array.isArray(json?.products)
         ? json.products
+        : json && typeof json === 'object' && json.item_group_id
+        ? [json as RawProductItem]
         : [];
 
-      const mapped = mapRawProductsToSchema(rawArray);
-      setMappedProducts(mapped);
-    } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : 'An error occurred while fetching API data.';
-      setFetchError(message);
-    } finally {
-      setIsLoadingProducts(false);
-    }
-  }, []);
+      return mapRawProductsToSchema(rawArray);
+    },
+    []
+  );
+
+  const fetchProductsFromAPI = useCallback(
+    async (params?: ProductQueryParams): Promise<MappedProduct[]> => {
+      const hasFilters = Boolean(
+        params &&
+          (params.item_group_id?.trim() ||
+            (params.product_type?.trim() &&
+              params.product_type.trim().toLowerCase() !== 'all') ||
+            params.search?.trim() ||
+            params.limit !== undefined ||
+            params.offset !== undefined)
+      );
+
+      if (hasFilters) {
+        return requestProductsFromAPI(params);
+      }
+
+      const requestId = ++catalogRequestIdRef.current;
+      setIsLoadingProducts(true);
+      setFetchError(null);
+      try {
+        const mapped = await requestProductsFromAPI();
+        if (requestId === catalogRequestIdRef.current) {
+          setMappedProducts(mapped);
+        }
+        return mapped;
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : 'An error occurred while fetching API data.';
+        if (requestId === catalogRequestIdRef.current) {
+          setFetchError(message);
+        }
+        return [];
+      } finally {
+        if (requestId === catalogRequestIdRef.current) {
+          setIsLoadingProducts(false);
+        }
+      }
+    },
+    [requestProductsFromAPI]
+  );
+
+  const fetchProductByGroupId = useCallback(
+    async (
+      itemGroupId: string,
+      extraParams?: Omit<ProductQueryParams, 'item_group_id'>
+    ): Promise<MappedProduct | null> => {
+      const trimmedId = itemGroupId.trim();
+      if (!trimmedId) return null;
+
+      const requestId = ++detailRequestIdRef.current;
+      setIsLoadingProductDetail(true);
+      try {
+        const mapped = await requestProductsFromAPI({
+          ...extraParams,
+          item_group_id: trimmedId
+        });
+        const match =
+          mapped.find(
+            (p) => p.Product_Information.item_group_id === trimmedId
+          ) ||
+          mapped[0] ||
+          null;
+
+        if (requestId === detailRequestIdRef.current) {
+          setFetchedProductDetail(match);
+        }
+        return match;
+      } catch {
+        if (requestId === detailRequestIdRef.current) {
+          setFetchedProductDetail(null);
+        }
+        return null;
+      } finally {
+        if (requestId === detailRequestIdRef.current) {
+          setIsLoadingProductDetail(false);
+        }
+      }
+    },
+    [requestProductsFromAPI]
+  );
 
   useEffect(() => {
-    fetchProductsFromAPI();
+    void fetchProductsFromAPI();
   }, [fetchProductsFromAPI]);
 
   // 2. React Router Navigation
@@ -349,30 +447,98 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     useState<PaymentMethodId>('online_banking');
   const [paymentChannel, setPaymentChannel] = useState<string>('FPX Instant');
 
+  // Sync category & search filters against trx-products query parameters on /shop
+  useEffect(() => {
+    const hasCategory = selectedCategory !== 'All';
+    const trimmedSearch = searchQuery.trim();
+
+    if (activeTab !== 'shop' || (!hasCategory && !trimmedSearch)) {
+      shopRequestIdRef.current += 1;
+      setShopQueryProducts(null);
+      setIsLoadingShopProducts(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const requestId = ++shopRequestIdRef.current;
+    const delayMs = trimmedSearch ? 280 : 0;
+
+    setIsLoadingShopProducts(true);
+    const timer = window.setTimeout(async () => {
+      try {
+        const mapped = await requestProductsFromAPI(
+          {
+            product_type: hasCategory ? selectedCategory : undefined,
+            search: trimmedSearch || undefined,
+            limit: trimmedSearch ? 20 : undefined
+          },
+          controller.signal
+        );
+        if (requestId === shopRequestIdRef.current) {
+          setShopQueryProducts(mapped);
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        // Fallback to local filtering over the loaded catalog if the filtered request fails
+        if (requestId === shopRequestIdRef.current) {
+          setShopQueryProducts(null);
+        }
+      } finally {
+        if (requestId === shopRequestIdRef.current) {
+          setIsLoadingShopProducts(false);
+        }
+      }
+    }, delayMs);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [activeTab, selectedCategory, searchQuery, requestProductsFromAPI]);
+
   // 5. Derived Data
   const categories = useMemo(() => {
-    const set = new Set<string>(['All']);
+    const map = new Map<string, string>();
+    map.set('all', 'All');
     mappedProducts.forEach((p) => {
-      set.add(extractShortCategory(p.Product_Information.product_type));
+      const cat = extractShortCategory(p.Product_Information.product_type);
+      const key = cat.toLowerCase();
+      if (!map.has(key)) {
+        map.set(key, cat);
+      }
     });
-    return Array.from(set);
+    return Array.from(map.values());
   }, [mappedProducts]);
 
   const brands = useMemo(() => {
-    const set = new Set<string>(['All']);
+    const map = new Map<string, string>();
+    map.set('all', 'All');
     mappedProducts.forEach((p) => {
-      if (p.Product_Information.brand) set.add(p.Product_Information.brand);
+      const brand = p.Product_Information.brand;
+      if (brand) {
+        const key = brand.toLowerCase();
+        if (!map.has(key)) {
+          map.set(key, brand);
+        }
+      }
     });
-    return Array.from(set);
+    return Array.from(map.values());
   }, [mappedProducts]);
 
   const filteredProducts = useMemo(() => {
-    const list = mappedProducts.filter((prod) => {
+    const sourceList = shopQueryProducts ?? mappedProducts;
+    const normalizedSelectedCat = selectedCategory.toLowerCase();
+    const normalizedSelectedBrand = selectedBrand.toLowerCase();
+
+    const list = sourceList.filter((prod) => {
       const cat = extractShortCategory(prod.Product_Information.product_type);
-      const matchesCat = selectedCategory === 'All' || cat === selectedCategory;
+      const matchesCat =
+        selectedCategory === 'All' ||
+        cat.toLowerCase() === normalizedSelectedCat ||
+        prod.Product_Information.product_type.toLowerCase() === normalizedSelectedCat;
       const matchesBrand =
         selectedBrand === 'All' ||
-        prod.Product_Information.brand === selectedBrand;
+        prod.Product_Information.brand.toLowerCase() === normalizedSelectedBrand;
       const matchesStock =
         !inStockOnly ||
         prod.Product_Status.availability?.toLowerCase() === 'in stock';
@@ -402,6 +568,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
     return list;
   }, [
+    shopQueryProducts,
     mappedProducts,
     selectedCategory,
     selectedBrand,
@@ -416,10 +583,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         .map((id) =>
           mappedProducts.find(
             (p) => p.Product_Information.item_group_id === id
-          )
+          ) ||
+          (fetchedProductDetail?.Product_Information.item_group_id === id
+            ? fetchedProductDetail
+            : undefined)
         )
         .filter((p): p is MappedProduct => Boolean(p)),
-    [recentlyViewed, mappedProducts]
+    [recentlyViewed, mappedProducts, fetchedProductDetail]
   );
 
   const savedProducts = useMemo(
@@ -428,38 +598,86 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         .map((id) =>
           mappedProducts.find(
             (p) => p.Product_Information.item_group_id === id
-          )
+          ) ||
+          (fetchedProductDetail?.Product_Information.item_group_id === id
+            ? fetchedProductDetail
+            : undefined)
         )
         .filter((p): p is MappedProduct => Boolean(p)),
-    [wishlist, mappedProducts]
+    [wishlist, mappedProducts, fetchedProductDetail]
   );
 
   const selectedProduct = useMemo(() => {
-    if (!mappedProducts.length) return null;
+    if (!selectedGroupId) return null;
+    if (
+      fetchedProductDetail?.Product_Information.item_group_id === selectedGroupId
+    ) {
+      return fetchedProductDetail;
+    }
     return (
       mappedProducts.find(
         (p) => p.Product_Information.item_group_id === selectedGroupId
-      ) || mappedProducts[0]
+      ) ||
+      shopQueryProducts?.find(
+        (p) => p.Product_Information.item_group_id === selectedGroupId
+      ) ||
+      null
     );
-  }, [mappedProducts, selectedGroupId]);
+  }, [fetchedProductDetail, mappedProducts, shopQueryProducts, selectedGroupId]);
+
+  useEffect(() => {
+    if (!selectedGroupId) {
+      lastAttemptedDetailIdRef.current = null;
+      setFetchedProductDetail(null);
+      setIsLoadingProductDetail(false);
+      return;
+    }
+
+    const existsLocally =
+      mappedProducts.some(
+        (p) => p.Product_Information.item_group_id === selectedGroupId
+      ) ||
+      Boolean(
+        shopQueryProducts?.some(
+          (p) => p.Product_Information.item_group_id === selectedGroupId
+        )
+      ) ||
+      fetchedProductDetail?.Product_Information.item_group_id === selectedGroupId;
+
+    if (existsLocally || isLoadingProducts) {
+      lastAttemptedDetailIdRef.current = null;
+      return;
+    }
+
+    if (lastAttemptedDetailIdRef.current === selectedGroupId) return;
+    lastAttemptedDetailIdRef.current = selectedGroupId;
+
+    void fetchProductByGroupId(selectedGroupId);
+  }, [
+    selectedGroupId,
+    mappedProducts,
+    shopQueryProducts,
+    fetchedProductDetail?.Product_Information.item_group_id,
+    isLoadingProducts,
+    fetchProductByGroupId
+  ]);
 
   const activeVariant =
     selectedProduct?.Variants[selectedVariantIdx] ||
     selectedProduct?.Variants[0];
 
   useEffect(() => {
-    if (!selectedGroupId || !mappedProducts.length) return;
-    const exists = mappedProducts.some(
-      (p) => p.Product_Information.item_group_id === selectedGroupId
-    );
-    if (!exists) return;
+    if (!selectedGroupId || !selectedProduct) return;
+    if (selectedProduct.Product_Information.item_group_id !== selectedGroupId) {
+      return;
+    }
     setRecentlyViewed((prev) =>
       [selectedGroupId, ...prev.filter((id) => id !== selectedGroupId)].slice(
         0,
         10
       )
     );
-  }, [selectedGroupId, mappedProducts]);
+  }, [selectedGroupId, selectedProduct]);
 
   const selectedOrder = useMemo(() => {
     return orders.find((o) => o.id === selectedOrderId) || orders[0] || null;
@@ -744,8 +962,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const value: StoreContextValue = {
     mappedProducts,
     isLoadingProducts,
+    isLoadingShopProducts,
+    isLoadingProductDetail,
     fetchError,
     fetchProductsFromAPI,
+    fetchProductByGroupId,
     shellMode,
     activeTab,
     standalonePage,

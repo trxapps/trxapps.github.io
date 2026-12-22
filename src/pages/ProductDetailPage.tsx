@@ -12,12 +12,16 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { PriceText, ProductImage } from '../components/common/StorePrimitives';
 import { useStore } from '../context/StoreContext';
-import { extractShortCategory } from '../utils/productMapper';
+import {
+  extractShortCategory,
+  formatDisplayLabel
+} from '../utils/productMapper';
 
 export function ProductDetailPage() {
   const navigate = useNavigate();
   const {
     isLoadingProducts,
+    isLoadingProductDetail,
     selectedProduct,
     selectedVariantIdx,
     setSelectedVariantIdx,
@@ -33,10 +37,10 @@ export function ProductDetailPage() {
     showToast
   } = useStore();
 
-  if (isLoadingProducts) {
+  if (isLoadingProducts || (isLoadingProductDetail && !selectedProduct)) {
     return (
       <div className="pb-8 space-y-5">
-        <div className="imgSquare w-full bg-white animate-pulse" />
+        <div className="squareImage w-full bg-white animate-pulse" />
         <div className="px-4 space-y-4">
           <div className="h-8 w-2/3 rounded-xl bg-white animate-pulse" />
           <div className="h-24 w-full rounded-[22px] bg-white animate-pulse" />
@@ -79,6 +83,9 @@ export function ProductDetailPage() {
   ].filter(Boolean);
   const activeImage = galleryImages[selectedImageIdx] || galleryImages[0] || '';
   const isAvailable = status.availability?.toLowerCase() === 'in stock';
+  const availableStockQty =
+    currentVariant.quantity_to_sell_on_facebook ??
+    status.quantity_to_sell_on_facebook;
 
   const activeCustomLabels = Object.values(labels).filter(
     (val): val is string => Boolean(val)
@@ -111,11 +118,11 @@ export function ProductDetailPage() {
     <div className="pb-8 space-y-5">
       {/* Product Image Gallery (Flush Left/Right/Top) */}
       <div>
-        <div className="imgSquare relative w-full bg-white border-b border-black/[0.06]">
+        <div className="squareImage relative w-full bg-white border-b border-black/[0.06]">
           <ProductImage
             src={activeImage}
             alt={info.title}
-            className="w-full h-full object-cover object-center"
+            className="w-full h-full object-contain object-center"
           />
 
           <div className="absolute top-3.5 left-3.5 flex items-center gap-1.5">
@@ -126,7 +133,10 @@ export function ProductDetailPage() {
                   : 'bg-[#FF3B30] text-white'
               }`}
             >
-              {status.availability} ({status.quantity_to_sell_on_facebook})
+              {status.availability}
+              {availableStockQty !== null && availableStockQty !== undefined
+                ? ` (${availableStockQty})`
+                : ''}
             </span>
             <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white/90 backdrop-blur-md text-[#1C1C1E] capitalize">
               {status.condition}
@@ -206,7 +216,8 @@ export function ProductDetailPage() {
       <div className="px-4 space-y-2">
         <div className="flex items-center justify-between text-[12px]">
           <span className="font-bold text-[#007AFF]">
-            {info.brand} · {extractShortCategory(info.product_type)}
+            {formatDisplayLabel(info.brand)} ·{' '}
+            {formatDisplayLabel(extractShortCategory(info.product_type))}
           </span>
           <span className="font-mono text-[11px] text-[#8E8E93]">
             ID: {currentVariant.id}
@@ -281,11 +292,11 @@ export function ProductDetailPage() {
                       : 'border-transparent bg-[#F2F2F7]'
                   }`}
                 >
-                  <div className="imgSquare w-14 rounded-xl bg-white">
+                  <div className="squareImage w-14 rounded-xl bg-white">
                     <ProductImage
                       src={v.image_link}
                       alt={v.color}
-                      className="w-full h-full object-cover object-center"
+                      className="w-full h-full object-contain object-center"
                     />
                   </div>
                 </button>
@@ -401,11 +412,11 @@ export function ProductDetailPage() {
                   }
                   className="w-[126px] shrink-0 active:scale-[0.98] transition-transform cursor-pointer"
                 >
-                  <div className="imgSquare w-full rounded-[16px] bg-[#E5E5EA]/70 border border-black/[0.04] mb-1.5">
+                  <div className="squareImage w-full rounded-[16px] bg-white border border-black/[0.04] mb-1.5">
                     <ProductImage
                       src={rv?.image_link}
                       alt={rel.Product_Information.title}
-                      className="w-full h-full object-cover object-center"
+                      className="w-full h-full object-contain object-center"
                     />
                   </div>
                   <div className="px-0.5 space-y-0.5">

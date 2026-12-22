@@ -7,6 +7,7 @@ export interface ProductVariant {
   sale_price_effective_date: string | null;
   image_link: string;
   additional_image_link: string[];
+  quantity_to_sell_on_facebook?: number | null;
 }
 
 export interface MappedProduct {
@@ -22,7 +23,7 @@ export interface MappedProduct {
   Product_Status: {
     availability: string;
     condition: string;
-    quantity_to_sell_on_facebook: number;
+    quantity_to_sell_on_facebook: number | null;
   };
   Product_Link: {
     link: string;
@@ -37,31 +38,52 @@ export interface MappedProduct {
   Variants: ProductVariant[];
 }
 
+export interface RawProductVariant {
+  id?: string;
+  color?: string | null;
+  image_link?: string | null;
+  additional_image_link?: string[] | null;
+  size?: string | null;
+  price?: number | string | null;
+  sale_price?: number | string | null;
+  sale_price_effective_date?: string | null;
+  quantity_to_sell_on_facebook?: number | string | null;
+}
+
 export interface RawProductItem {
   id?: string;
   item_group_id?: string;
-  title?: string;
-  description?: string;
-  brand?: string;
-  product_type?: string;
+  title?: string | null;
+  description?: string | null;
+  brand?: string | null;
+  product_type?: string | null;
   google_product_category?: string | null;
   fb_product_category?: string | null;
-  availability?: string;
-  condition?: string;
-  quantity_to_sell_on_facebook?: number;
-  link?: string;
+  availability?: string | null;
+  condition?: string | null;
+  quantity_to_sell_on_facebook?: number | string | null;
+  link?: string | null;
   custom_label_0?: string | null;
   custom_label_1?: string | null;
   custom_label_2?: string | null;
   custom_label_3?: string | null;
   custom_label_4?: string | null;
-  color?: string;
-  size?: string;
-  price?: number | string;
+  color?: string | null;
+  size?: string | null;
+  price?: number | string | null;
   sale_price?: number | string | null;
   sale_price_effective_date?: string | null;
-  image_link?: string;
-  additional_image_link?: string[];
+  image_link?: string | null;
+  additional_image_link?: string[] | null;
+  variants?: RawProductVariant[];
+}
+
+export interface ProductQueryParams {
+  item_group_id?: string;
+  product_type?: string;
+  search?: string;
+  limit?: number;
+  offset?: number;
 }
 
 export interface CartItem {

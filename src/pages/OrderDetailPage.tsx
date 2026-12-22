@@ -146,11 +146,11 @@ export function OrderDetailPage() {
               onClick={() => openProductDetail(item.itemGroupId)}
               className="w-full p-3.5 flex items-center gap-3 text-left active:bg-[#F2F2F7] cursor-pointer"
             >
-              <div className="imgSquare w-14 rounded-2xl bg-[#F2F2F7] shrink-0">
+              <div className="squareImage w-14 rounded-2xl bg-white border border-black/[0.04] shrink-0">
                 <ProductImage
                   src={item.image_link || item.image}
                   alt={item.title}
-                  className="w-full h-full object-cover object-center"
+                  className="w-full h-full object-contain object-center"
                 />
               </div>
               <div className="flex-1 min-w-0">

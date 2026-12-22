@@ -221,8 +221,7 @@ begin
     'replayed', false
   );
 end;
-$function$
-
+$function$;
 
 revoke all on function public.trx_create_order(jsonb, jsonb, text) from public, anon, authenticated;
 grant execute on function public.trx_create_order(jsonb, jsonb, text) to service_role;
